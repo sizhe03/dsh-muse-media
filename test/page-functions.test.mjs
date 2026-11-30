@@ -188,6 +188,83 @@ test("a reopened conversation ignores delayed prior media and returns only this 
   await assert.rejects(page.openRevision(revision, ["原图"]), { code: "REVISION_UNAVAILABLE" });
 });
 
+test("a virtualized conversation keeps turn 3's image when turn 4 arrives", async t => {
+  if (!handle) return t.skip("no Chrome on this machine");
+  const threadUrl = "https://muse.ai/thread/virtual";
+  const user = (id, text, folded = false) =>
+    `<section data-message-item data-message-role="user" data-message-id="${id}">` +
+    (folded ? `<div style="height:20px"></div><span data-message-accessibility-surrogate>用户消息：${text}</span>`
+      : `<div class="hatch-chat-groupable-bubble chat-user-bubble">你：${text}</div>`) + "</section>";
+  const output = (text, src) => `<section data-message-item data-message-role="assistant">
+    <div class="hatch-chat-groupable-bubble hatch-agent-bubble-bg">${text}</div>
+    <div data-testid="hatch-chat-attachment-presentation-image"><img src="${src}"></div></section>`;
+  await run("<body><main><textarea></textarea></main></body>", pageSnapshot);
+  const [old, own, other] = await handle.js(`[16,32,64].map(size => {
+    const canvas = document.createElement("canvas"); canvas.width = canvas.height = size;
+    return canvas.toDataURL("image/png");
+  })`);
+  const append = html => handle.js(`document.querySelector("main").insertAdjacentHTML("beforeend",${JSON.stringify(html)})`);
+  await append(user("one", "原作", true) + user("two", "同一条提示") + output("好了", old) +
+    '<button aria-label="Send" onclick="this.dataset.sent=1">Send</button>');
+  const page = new MusePage(handle);
+  t.mock.method(page, "openThread", async () => {});
+  const read = page.snapshot.bind(page);
+  t.mock.method(page, "snapshot", async deadline => ({ ...await read(deadline), href: threadUrl }));
+  const revision = { threadUrl, turn: 2, messageId: "two" };
+  await page.openRevision(revision, ["同一条提示"]);
+  const baseline = await page.snapshot();
+  assert.equal(baseline.users.length, 2);
+  const fixtureUrl = await handle.js('location.origin + location.pathname');
+  const send = messageId => page.sendOnce({ expectedPrompt: "", revision: { turn: 2, threadUrl: fixtureUrl, messageId } });
+  assert.equal((await send("one")).reason, "thread-changed");
+  assert.equal((await send("two")).fired, true);
+  await append(user("three", "同一条提示") + output("生成失败，正在重试", own));
+  let samples = 0;
+  t.mock.method(page, "snapshot", async deadline => {
+    if (++samples === 2) {
+      await handle.js('document.querySelector("[data-message-id=three]").innerHTML=' +
+        JSON.stringify('<span data-message-accessibility-surrogate>用户消息：同一条提示</span>'));
+      await append(user("four", "同一条提示") + output("本次生成失败", other) +
+        '<button aria-label="Stop">Stop</button>');
+    }
+    return { ...await read(deadline), href: threadUrl };
+  });
+  const result = await page.waitMedia(baseline, { kind: "image", deadline: Date.now() + 4500,
+    revision, expectedPrompt: "同一条提示" });
+  assert.deepEqual(result.bytes, Buffer.from(own.split(",")[1], "base64"));
+  assert.equal(result.messageId, "three");
+  assert.equal(result.turn, 3);
+});
+
+test("DSH returns the scoped Muse error card even when a preceding bubble still says generating", async t => {
+  if (!handle) return t.skip("no Chrome on this machine");
+  const baseline = await run("<body><main></main></body>", pageSnapshot);
+  await handle.js(`document.querySelector("main").innerHTML =
+    '<section data-message-item data-message-role="user" data-message-id="u">生成短片</section>' +
+    '<section data-message-item data-message-role="assistant">' +
+    '<div class="hatch-chat-groupable-bubble hatch-agent-bubble-bg">正在生成</div>' +
+    '<div role="alert">视频渲染失败，输入文件损坏。</div></section>'`);
+  const page = new MusePage(handle);
+  await assert.rejects(page.waitMedia(baseline, { kind: "video", expectedPrompt: "生成短片",
+    deadline: Date.now() + 3500 }), e => e.code === "GENERATION_FAILED" && e.message.includes("输入文件损坏"));
+});
+
+test("a retry or another turn's failure cannot terminate the pending image", async t => {
+  const page = new MusePage({ closed: false });
+  const href = "https://muse.ai/thread/test-error";
+  const baseline = { href, users: [], agents: [], attachments: [] };
+  const users = [{ index: 0, text: "my prompt", id: "mine" }, { index: 3, text: "other", id: "other" }];
+  let polls = 0;
+  t.mock.method(page, "snapshot", () => {
+    const text = ++polls <= 2 ? "上次生成失败，我正在重试。" : "渲染失败，解码器无法读取文件。";
+    return { ...baseline, users, agents: [{ index: 1, text }, { index: 4, text: "Video generation is not available in your country" }],
+      tail: "too many requests", stop: true };
+  });
+  await assert.rejects(page.waitMedia(baseline, { kind: "image", expectedPrompt: "my prompt",
+    deadline: Date.now() + 5500 }), error => error.code === "GENERATION_FAILED" && error.message.includes("解码器"));
+  assert.equal(polls, 4);
+});
+
 test("an undecodable 0×0 image stops at the media deadline", async (t) => {
   const page = new MusePage({ closed: false });
   const baseline = { agents: [], attachments: [], tail: "" };

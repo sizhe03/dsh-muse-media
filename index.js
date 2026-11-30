@@ -1723,6 +1723,7 @@ class MuseRuntime {
   async #attemptOnAccount({ kind, prompt, references, account, task, config, parent }) {
     const { files, sources } = await this.materializeReferences(references, task.id);
     const revision = parent ? { threadUrl: museThreadUrl(parent.threadUrl), turn: parent.turn } : undefined;
+    if (revision && parent.messageId && !parent.selected) revision.messageId = parent.messageId;
 
     return this.#browser.withPage(
       account.id,
@@ -1766,6 +1767,9 @@ class MuseRuntime {
         }
 
         const baseline = await page.snapshot();
+        if (parent?.selected && baseline.users.length === revision.turn && baseline.users.at(-1)?.id) {
+          revision.messageId = baseline.users.at(-1).id;
+        }
         const outgoing = prompt;
         const promptResult = await page.setPrompt(outgoing);
         if (promptResult.length === 0) {
@@ -1962,7 +1966,7 @@ class MuseRuntime {
         } catch (error) {
           const failure = asFailure(error, { stage: "media" });
           // Explicit refusals are final answers, even though delivery was confirmed.
-          if (failure.code === "CONTENT_REFUSED" || failure.code === "REGION_UNAVAILABLE") throw failure;
+          if (["CONTENT_REFUSED", "REGION_UNAVAILABLE", "GENERATION_FAILED"].includes(failure.code)) throw failure;
           if (failure.kind === FAILURE.QUOTA_EXHAUSTED || failure.kind === FAILURE.RATE_LIMITED) {
             this.#tasks.update(task.id, { state: TASK_STATE.ACCEPTED, note: failure.message });
             throw failure;
@@ -1994,6 +1998,7 @@ class MuseRuntime {
           media: stored.file,
           threadUrl: museThreadUrl(media.threadUrl),
           turn: media.turn,
+          messageId: media.messageId,
           /**
            * Wall-clock duration, for the history list.
            *

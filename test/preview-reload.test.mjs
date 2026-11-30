@@ -65,7 +65,7 @@ test("a failed reload does not abort the task", () => {
 
 test("the stop gate is still present, and still saves fetches", () => {
   const muse = readFileSync("lib/muse.js", "utf8");
-  assert.match(muse, /if \(snapshot\.stop === true\)/);
+  assert.match(muse, /if \(snapshot\.stop === true && nextIndex === Infinity\)/);
 });
 
 /* ---- the size rule, unchanged ---- */

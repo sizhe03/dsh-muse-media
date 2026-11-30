@@ -74,5 +74,5 @@ test("the check runs after the fetch, before delivery", () => {
 
 test("the stop gate stays, because it still avoids most wasted fetches", () => {
   const muse = readFileSync("lib/muse.js", "utf8");
-  assert.match(muse, /if \(snapshot\.stop === true\)/);
+  assert.match(muse, /if \(snapshot\.stop === true && nextIndex === Infinity\)/);
 });

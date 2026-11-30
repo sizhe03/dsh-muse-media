@@ -21,8 +21,8 @@ function fixture(t, config = {}, accounts = [{ id: "acc-01", label: "Studio", st
   }));
   const state = { sends: 0, usedPct: 10, reply: "", readings: [] };
   const snapshot = () => ({
-    agents: state.sends && state.reply ? [{ text: state.reply }] : [],
-    attachments: [], tail: "", users: [],
+    agents: state.sends && state.reply ? [{ index: 1, text: state.reply }] : [],
+    attachments: [], tail: "", users: state.sends ? [{ index: 0, id: "submitted", text: state.prompt }] : [],
   });
   const page = (name, fn) => t.mock.method(MusePage.prototype, name, fn);
   t.mock.method(MuseBrowser.prototype, "withPage", async (_account, _options, fn) => fn({ closed: false }));
@@ -32,7 +32,7 @@ function fixture(t, config = {}, accounts = [{ id: "acc-01", label: "Studio", st
   page("checkSession", async () => ({ verdict: "signed-in" }));
   page("clearComposer", async () => {});
   page("setPrompt", async () => ({ length: 4 }));
-  page("sendOnce", async () => { state.sends++; return { fired: true }; });
+  page("sendOnce", async ({ expectedPrompt }) => { state.prompt = expectedPrompt; state.sends++; return { fired: true }; });
   page("waitDelivery", async () => ({ evidence: "server-confirmed" }));
   page("roundUserAttachments", async () => ({ count: 0 }));
   page("readQuota", async () => {
@@ -115,14 +115,14 @@ for (const kind of ["image", "video"]) {
     });
     f.page("waitMedia", async () => ({
       ...image, mime: kind === "video" ? "video/mp4" : image.mime, kind,
-      threadUrl: "https://muse.ai/thread/work-" + thread, turn: ++turn,
+      threadUrl: "https://muse.ai/thread/work-" + thread, turn: ++turn, messageId: "msg-" + turn,
     }));
     const first = await tool.execute({ prompt: "画一枚卡带" });
     const edit = await tool.execute({ prompt: "背景改蓝", continueFromTaskId: first.taskId });
     const final = await tool.execute({ prompt: "再暗一点", continueFromTaskId: edit.taskId });
     await tool.execute({ prompt: "全新的项目" });
     assert.deepEqual(resets, [true, false, false, true]);
-    assert.deepEqual(opens, [1, 2].map(turn => ({ threadUrl: "https://muse.ai/thread/work-1", turn })));
+    assert.deepEqual(opens, [1, 2].map(turn => ({ threadUrl: "https://muse.ai/thread/work-1", turn, messageId: "msg-" + turn })));
     assert.equal(sends[0], "画一枚卡带");
     assert.deepEqual(sends.slice(1, 3), ["背景改蓝", "再暗一点"]);
     assert.equal(sends[3], "全新的项目");
@@ -130,6 +130,7 @@ for (const kind of ["image", "video"]) {
     assert.equal(saved.parentTaskId, edit.taskId);
     assert.equal(saved.threadUrl, opens[0].threadUrl);
     assert.equal(saved.turn, 3);
+    assert.equal(saved.messageId, "msg-3");
   });
 }
 
@@ -582,6 +583,8 @@ for (const intermediateRead of [true, false]) {
 for (const [code, reply, tool] of [
   ["CONTENT_REFUSED", "This violates our community policies", "draw"],
   ["REGION_UNAVAILABLE", "Video generation is not available in your country", "video"],
+  ["GENERATION_FAILED", "本次图片生成失败，服务返回 503。", "draw"],
+  ["GENERATION_FAILED", "Video rendering failed because the input file is corrupt.", "video"],
 ]) {
   test(`the tool preserves ${code} after the request was accepted`, async (t) => {
     const f = fixture(t);
