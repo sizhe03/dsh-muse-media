@@ -41,11 +41,12 @@ test("HTTP routes only mount with a host access checker", (t) => {
 test("all HTTP routes honor the host decision before inspecting request data", async (t) => {
   const connection = { requestRejection: t.mock.fn() };
   const routes = mount(t, connection);
-  assert.equal(routes.size, 4);
+  assert.ok(routes.has(base + "/task-file"));
+  assert.equal(routes.size, 5);
   for (const status of [401, 403]) {
     connection.requestRejection.mock.mockImplementation(() => status);
     for (const [path, handle] of routes) {
-      const req = { method: path.endsWith("/action") ? "POST" : "GET", url: path,
+      const req = { method: /\/(action|task-file)$/.test(path) ? "POST" : "GET", url: path,
         get headers() { assert.fail("plugin inspected a denied request"); } };
       const res = { setHeader() {}, end() { this.ended = true; } };
       await handle(req, res);

@@ -165,6 +165,17 @@ window.__ModuleLoader__.load({
       "settings.historyEmpty": "还没有生成记录。",
       "settings.showAll": "显示全部",
       "settings.stateUnknown": "结果未知",
+      "settings.followUp": "待处理",
+      "settings.reviewTask": "去 Muse 核对",
+      "settings.recoverTask": "找回成品",
+      "settings.attachFile": "关联本地文件",
+      "settings.closeTask": "结束跟进",
+      "settings.confirmClose": "确认结束跟进",
+      "settings.closedTask": "已结束跟进",
+      "settings.fromLocal": "手动关联",
+      "settings.fromMuse": "已从 Muse 找回",
+      "settings.readingTask": "正在读取原对话…",
+      "settings.noAnchor": "这条记录无法自动找回，可关联已下载的成品。",
       "settings.stateFailed": "未完成",
       "settings.stateUnsaved": "已生成，本地保存失败；请到该账号的 Muse 会话取回",
       "settings.save": "保存",
@@ -327,6 +338,17 @@ window.__ModuleLoader__.load({
       "settings.historyEmpty": "Nothing generated yet.",
       "settings.showAll": "Show all",
       "settings.stateUnknown": "unknown",
+      "settings.followUp": "Needs attention",
+      "settings.reviewTask": "Open in Muse",
+      "settings.recoverTask": "Recover output",
+      "settings.attachFile": "Link local file",
+      "settings.closeTask": "End follow-up",
+      "settings.confirmClose": "Confirm end of follow-up",
+      "settings.closedTask": "Follow-up closed",
+      "settings.fromLocal": "Linked manually",
+      "settings.fromMuse": "Recovered from Muse",
+      "settings.readingTask": "Reading original chat…",
+      "settings.noAnchor": "Automatic recovery is unavailable. You can link the downloaded output.",
       "settings.stateFailed": "did not finish",
       "settings.stateUnsaved": "Generated, local save failed. Retrieve it from this account’s Muse chat.",
       "settings.save": "Save",
@@ -1160,11 +1182,30 @@ window.__ModuleLoader__.load({
                 h("path", { d: "M3 4h18v16H3z M4 17l5-5 4 4 3-3 4 4 M15 8h.01" })));
     }
 
-    function HistoryRecord({ task, t, locale }) {
+    function HistoryRecord({ task, t, locale, refresh }) {
       const [open, setOpen] = useState(false);
       const [failed, setFailed] = useState(false);
       const [locating, setLocating] = useState(false);
       const [locationError, setLocationError] = useState("");
+      const [action, setAction] = useState("");
+      const [confirmClose, setConfirmClose] = useState(false);
+      const fileInput = React.useRef(null);
+      const followUp = task.state === "unknown" || task.state === "generated-unsaved";
+      async function resolveTask(name, file) {
+        setAction(name);
+        setLocationError("");
+        try {
+          const result = file
+            ? await fetchJson("/plugins/dsh-muse-media/task-file?taskId=" + encodeURIComponent(task.id),
+              { method: "POST", headers: { "content-type": "application/octet-stream" }, body: file })
+            : await fetchJson(ACTION_PATH, { method: "POST", headers: { "content-type": "application/json" },
+              body: JSON.stringify({ action: name, taskId: task.id }) });
+          if (!result.ok) throw new Error(result.error || t("settings.actionFailed"));
+          setConfirmClose(false);
+          await refresh();
+        } catch (error) { setLocationError(error.message); }
+        finally { setAction(""); }
+      }
       async function revealFile() {
         setLocating(true);
         setLocationError("");
@@ -1187,7 +1228,8 @@ window.__ModuleLoader__.load({
       }
       if (task.filePath) details.push([t("settings.filePath"), task.filePath]);
       if (task.references?.length) details.push([t("settings.refs"), task.references.join("、")]);
-      const states = { delivered: "delivered", failed: "stateFailed", unknown: "stateUnknown", "generated-unsaved": "unsaved" };
+      if (task.resolvedBy) meta.push(t(task.resolvedBy === "local" ? "settings.fromLocal" : "settings.fromMuse"));
+      const states = { delivered: "delivered", failed: "stateFailed", unknown: "stateUnknown", "generated-unsaved": "unsaved", closed: "closedTask" };
       const summary = [
         h(RecordThumbnail, { key: "thumb", task }),
         h("span", { key: "copy", className: "muse-record-copy" }, h("strong", null, title),
@@ -1196,22 +1238,39 @@ window.__ModuleLoader__.load({
       const summaryLabel = t(task.media ? (open ? "settings.hidePreview" : "settings.preview") : "settings.recordDetails");
       return h("article", { className: "muse-record" },
         h("div", { className: "muse-record-head" },
-          task.media || details.length
+          task.media || details.length || followUp
             ? h("button", { type: "button", className: "muse-record-summary muse-record-toggle",
                 "aria-expanded": open, "aria-label": summaryLabel + " · " + title, title: summaryLabel,
                 onClick: () => { setFailed(false); setOpen(!open); } }, ...summary)
             : h("div", { className: "muse-record-summary" }, ...summary),
-          h("span", { className: "muse-state", "data-tone": task.previewOnly ? "warn" : task.state === "delivered" ? "ok" : task.state === "failed" ? "bad" : "warn" },
+          h("span", { className: "muse-state", "data-tone": task.state === "closed" ? "neutral" : task.previewOnly ? "warn" : task.state === "delivered" ? "ok" : task.state === "failed" ? "bad" : "warn" },
             task.previewOnly ? (String(locale).startsWith("zh") ? "仅预览" : "Preview only") : t("settings." + (states[task.state] || "stateUnknown")))),
         (task.media || task.threadUrl) && h("div", { className: "muse-record-actions" },
           task.media && h("button", { type: "button", className: "muse-text-btn", onClick: revealFile,
             disabled: locating, title: task.filePath }, t("settings.locateFile")),
           task.media && !failed && h("a", { href: MEDIA_BASE + encodeURIComponent(task.media), download: task.media },
             t(task.previewOnly ? "settings.savePreview" : task.kind === "video" ? "settings.saveVideo" : "settings.saveImage")),
-          task.threadUrl && (task.previewOnly || open || locationError) && h("a", { href: task.threadUrl,
+          !followUp && task.threadUrl && (task.previewOnly || open || locationError) && h("a", { href: task.threadUrl,
             target: "_blank", rel: "noopener noreferrer", title: task.account }, t("settings.sourceChat"))),
         locationError && h("p", { className: "muse-warning", role: "alert" }, locationError),
-        task.state !== "delivered" && task.note && h("p", { className: "muse-warning" }, task.note),
+        open && followUp && h(React.Fragment, null,
+          !task.recoverable && h("p", { className: "muse-meta" }, t("settings.noAnchor")),
+          h("div", { className: "muse-record-actions" },
+            task.recoverable && h("button", { type: "button", disabled: !!action, className: "muse-text-btn",
+              onClick: () => resolveTask("recover-task") }, t(action === "recover-task" ? "settings.readingTask" : "settings.recoverTask")),
+            task.reviewable && h("button", { type: "button", disabled: !!action, className: "muse-text-btn",
+              onClick: () => resolveTask("review-task") }, t("settings.reviewTask")),
+            h("input", { type: "file", hidden: true, ref: fileInput, accept: task.kind === "video" ? ".mp4,.webm,.mov" : ".png,.jpg,.jpeg,.webp,.gif",
+              onChange: event => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void resolveTask("attach-task-file", file); } }),
+            h("button", { type: "button", className: "muse-text-btn", disabled: !!action,
+              onClick: () => fileInput.current?.click() }, t("settings.attachFile")),
+            h("button", { type: "button", className: "muse-text-btn", disabled: !!action,
+              onClick: () => confirmClose ? resolveTask("close-task") : setConfirmClose(true) },
+            t(confirmClose ? "settings.confirmClose" : "settings.closeTask")),
+            confirmClose && h("button", { type: "button", className: "muse-text-btn", disabled: !!action,
+              onClick: () => setConfirmClose(false) }, t("settings.cancel")))),
+        (task.state !== "delivered" || (open && task.resolvedBy)) && task.note &&
+          h("p", { className: followUp || task.state === "failed" ? "muse-warning" : "muse-meta" }, task.note),
         open && details.length > 0 && h("dl", { className: "muse-record-facts" },
           details.map(([label, value]) => h(React.Fragment, { key: label }, h("dt", null, label), h("dd", null, value)))),
         task.media && open && h("div", { className: "muse-preview" },
@@ -1223,20 +1282,21 @@ window.__ModuleLoader__.load({
             })));
     }
 
-    function HistorySection({ history, t, locale }) {
+    function HistorySection({ history, t, locale, refresh }) {
       const [filter, setFilter] = useState("all");
       const [limit, setLimit] = useState(8);
-      const filtered = history.filter((task) => filter === "all" || task.kind === filter);
+      const filtered = history.filter(task => filter === "followUp"
+        ? task.state === "unknown" || task.state === "generated-unsaved" : filter === "all" || task.kind === filter);
       return h("section", { className: "muse-pane" },
         h("header", { className: "muse-list-head" },
           h("h4", null, t("settings.history")),
           h("span", { className: "muse-meta" }, t("settings.historyCount", { count: filtered.length }))),
         h("div", { className: "muse-filter", role: "group", "aria-label": t("settings.history") },
-          ["all", "image", "video"].map((key) => h("button", { type: "button", key, "aria-pressed": filter === key,
+          ["all", "followUp", "image", "video"].map((key) => h("button", { type: "button", key, "aria-pressed": filter === key,
             onClick: () => { setFilter(key); setLimit(8); } }, t("settings." + key)))),
         filtered.length === 0 && h("p", { className: "muse-empty" }, t(history.length ? "settings.zeroFilter" : "settings.historyEmpty")),
         filtered.length > 0 && h("div", { className: "muse-records" }, filtered.slice(0, limit).map((task) =>
-          h(HistoryRecord, { key: task.id, task, t, locale }))),
+          h(HistoryRecord, { key: task.id, task, t, locale, refresh }))),
         filtered.length > 8 && h("button", { type: "button", className: "muse-btn", onClick: () => setLimit(limit === 8 ? filtered.length : 8) },
           t(limit === 8 ? "settings.showAll" : "settings.less")));
     }
@@ -1864,7 +1924,7 @@ window.__ModuleLoader__.load({
               ),
             ),
         /* ---- history pane ---- */
-        pane === "history" && snapshot ? h(HistorySection, { history: snapshot.history ?? [], t, locale }) : null,
+        pane === "history" && snapshot ? h(HistorySection, { history: snapshot.history ?? [], t, locale, refresh: load }) : null,
         /* ---- advanced pane ---- */
         pane !== "advanced"
           ? null

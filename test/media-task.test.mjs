@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { Readable } from "node:stream";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,10 +12,11 @@ import { TaskStore } from "../lib/store.js";
 
 // Exercise the registered tools and the on-disk journal, replacing just the host
 // services and browser I/O. Each test owns its data directory and page state.
-function fixture(t, config = {}, accounts = [{ id: "acc-01", label: "Studio", status: "ready" }]) {
+function fixture(t, config = {}, accounts = [{ id: "acc-01", label: "Studio", status: "ready" }], tasks = []) {
   const home = mkdtempSync(join(tmpdir(), "muse-task-"));
   const root = join(home, "muse-media");
   mkdirSync(root);
+  writeFileSync(join(root, "tasks.json"), JSON.stringify({ version: 1, tasks }));
   writeFileSync(join(root, "state.json"), JSON.stringify({
     selectedId: "acc-01", accounts,
   }));
@@ -63,6 +64,16 @@ function fixture(t, config = {}, accounts = [{ id: "acc-01", label: "Studio", st
   });
   return {
     state, root, page, registry,
+    async attach(id, bytes) {
+      const path = "/plugins/dsh-muse-media/task-file";
+      const req = Readable.from([bytes]);
+      Object.assign(req, { method: "POST", url: path + "?taskId=" + encodeURIComponent(id),
+        headers: { host: "localhost", "content-type": "application/octet-stream" },
+        socket: { localAddress: "127.0.0.1", remoteAddress: "127.0.0.1" } });
+      let response;
+      await routes.get(path)(req, { setHeader() {}, end(data) { response = JSON.parse(data); } });
+      return response;
+    },
     async picker(sessionId, action, more = {}) {
       const req = Readable.from([Buffer.from(JSON.stringify({ action, sessionId, ...more }))]);
       Object.assign(req, { method: "POST", headers: { host: "localhost" },
@@ -607,6 +618,83 @@ test("a retrieval timeout after acceptance keeps the account and sends only once
   assert.equal(task.accountId, "acc-01");
   assert.match(task.note, /Studio.*请先看该账号的 Muse 会话/);
   assert.equal(f.state.sends, 1);
+});
+
+test("a timeout checkpoints the echo before media is read and recovers once without sending again", async t => {
+  const f = fixture(t);
+  const url = "https://muse.ai/thread/recovery";
+  f.page("waitDelivery", async () => ({ evidence: "user-bubble", snapshot: { href: url,
+    users: [{ index: 0, id: "original", text: "test" }] } }));
+  f.page("openThread", async options => assert.equal(options.url, url));
+  let reads = 0;
+  f.page("waitMedia", async (_, options) => {
+    if (!reads++) {
+      assert.equal(f.tasks()[0].messageId, "original");
+      throw Object.assign(new Error("no media yet"), { code: "MEDIA_TIMEOUT" });
+    }
+    assert.equal(options.savedRound.messageId, "original");
+    assert.equal(options.savedRound.threadUrl, url);
+    return { ...image, threadUrl: url, messageId: "original", turn: 1 };
+  });
+  await assert.rejects(f.draw(), { code: "OUTCOME_UNKNOWN" });
+  const [original] = f.tasks();
+  const recover = () => f.picker("", "recover-task", { taskId: original.id });
+  const both = await Promise.all([recover(), recover()]);
+  assert.equal(both.filter(result => result.ok).length, 1);
+  const [saved] = f.tasks();
+  assert.equal(saved.state, "delivered");
+  assert.equal(saved.resolvedBy, "muse");
+  assert.equal(saved.note, original.note);
+  assert.deepEqual(readFileSync(saved.media), image.bytes);
+  assert.equal(reads, 2);
+  assert.equal(f.state.sends, 1);
+});
+
+test("restart exposes interrupted work and manual linking accepts only the selected media kind", async t => {
+  const original = { id: "old", kind: "image", state: "accepted", accountId: "acc-01", note: "echo observed" };
+  const f = fixture(t, {}, undefined, [original]);
+  const [task] = f.tasks();
+  assert.equal(task.state, "unknown");
+  assert.match(task.note, /echo observed/);
+  assert.equal((await f.picker("", "recover-task", { taskId: task.id })).ok, false);
+  assert.equal((await f.attach(task.id, Buffer.from("plain text"))).ok, false);
+  assert.equal(f.tasks()[0].state, "unknown");
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg==", "base64");
+  assert.equal((await f.attach(task.id, png)).ok, true);
+  const [saved] = f.tasks();
+  assert.equal(saved.resolvedBy, "local");
+  assert.equal(saved.state, "delivered");
+  assert.equal(saved.note, task.note);
+  assert.deepEqual(readFileSync(saved.media), png);
+  assert.equal((await f.attach(task.id, png)).ok, false);
+  assert.equal(readdirSync(join(f.root, "media")).length, 1);
+  assert.equal(f.state.sends, 0);
+});
+
+test("a preview or a different message cannot resolve an unknown task", async t => {
+  const anchor = { threadUrl: "https://muse.ai/thread/known", messageId: "own", turn: 1 };
+  const f = fixture(t, {}, undefined, [{ id: "pending", kind: "image", accountId: "acc-01",
+    state: "unknown", ...anchor }]);
+  f.page("openThread", async () => {});
+  let calls = 0;
+  f.page("waitMedia", async () => ({ ...image, ...anchor, ...(calls++ ? { messageId: "other" } : { previewOnly: true }) }));
+  for (const message of [/预览图/, /无法确认/]) {
+    const response = await f.picker("", "recover-task", { taskId: "pending" });
+    assert.equal(response.ok, false);
+    assert.match(response.error, message);
+    assert.equal(f.tasks()[0].state, "unknown");
+  }
+  assert.equal(f.state.sends, 0);
+});
+
+test("closing follow-up retains the original note and cannot be overwritten by a late import", async t => {
+  const f = fixture(t, {}, undefined, [{ id: "video-task", kind: "video", state: "unknown", note: "lost page" }]);
+  assert.equal((await f.picker("", "close-task", { taskId: "video-task" })).ok, true);
+  assert.equal((await f.attach("video-task", Buffer.from("late"))).ok, false);
+  const [closed] = f.tasks();
+  assert.equal(closed.state, "closed");
+  assert.equal(closed.note, "lost page");
+  assert.equal(f.state.sends, 0);
 });
 
 test("lost media retrieval after acceptance remains unknown", async (t) => {

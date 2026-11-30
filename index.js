@@ -58,6 +58,7 @@ const VERSION = (() => {
 
 import { MuseBrowser, MusePaths, locateChrome } from "./lib/browser.js";
 import { MusePage, THREAD_URL, isPromptComplete, museThreadUrl } from "./lib/muse.js";
+import { importTaskFile, needsFollowUp, visitTaskThread } from "./lib/recovery.js";
 import { MAIN_CHAT, SIDE_CHAT_RULE, VIDEO_RULE, findVideoRequest, ruleMessage, readRuleReply, readyRuleChat } from "./lib/memory-rule.js";
 import { AccountStore, TaskStore, ThreadLibrary, ACCOUNT_STATUS, TASK_STATE } from "./lib/store.js";
 import {
@@ -100,6 +101,7 @@ const MEDIA_ROUTE = "/plugins/dsh-muse-media/media";
 const MEDIA_PREFIX = `${MEDIA_ROUTE}/`;
 const ACCOUNTS_PATH = "/plugins/dsh-muse-media/accounts";
 const ACCOUNTS_ACTION_PATH = "/plugins/dsh-muse-media/accounts/action";
+const TASK_FILE_PATH = "/plugins/dsh-muse-media/task-file";
 
 /** Media kinds the plugin can deliver. */
 const MEDIA_EXT = {
@@ -366,6 +368,7 @@ class MuseRuntime {
   #paths;
   #accounts;
   #tasks;
+  #followUps = new Set();
   #threads;
   #browser;
   #queue = Promise.resolve();
@@ -394,6 +397,10 @@ class MuseRuntime {
     this.#threads = new ThreadLibrary(join(this.#paths.root, "threads.json"));
     let changed = false;
     for (const task of this.#tasks.list().reverse()) {
+      if ([TASK_STATE.POSSIBLY_SENT, TASK_STATE.ACCEPTED].includes(task.state)) {
+        this.#tasks.update(task.id, { state: TASK_STATE.UNKNOWN,
+          note: ["上次运行中断，任务可能已经送达。", task.note].filter(Boolean).join(" ") });
+      }
       if (task.state === TASK_STATE.DELIVERED && task.accountId && task.prompt && museThreadUrl(task.threadUrl)) {
         if (this.#threads.remember(task)) changed = true;
       }
@@ -659,6 +666,61 @@ class MuseRuntime {
     });
     child.unref();
     return { ok: true, file };
+  }
+
+  #reviewUrl(task) {
+    const parent = task.parentTaskId && this.#tasks.get(task.parentTaskId);
+    return museThreadUrl(task.threadUrl) ||
+      (parent && parent.accountId === task.accountId ? museThreadUrl(parent.threadUrl) : undefined);
+  }
+
+  async followUp(taskId, action, stream) {
+    const task = this.#tasks.recent().find(row => row.id === taskId);
+    if (!needsFollowUp(task)) throw new Error("这条记录已处理或已不在最近的任务中。");
+    if (this.#followUps.has(taskId)) throw new Error("这条记录正在处理中。");
+    this.#followUps.add(taskId);
+    try {
+      if (action === "close-task") {
+        this.#tasks.update(taskId, { state: TASK_STATE.CLOSED });
+        return { ok: true };
+      }
+      let file, media;
+      if (action === "attach-task-file") {
+        file = await importTaskFile(stream, this.#paths.root, this.mediaDir(), task.kind);
+      } else {
+        const url = this.#reviewUrl(task);
+        if (!url) throw new Error("旧记录没有保存原对话地址，可关联已下载的文件。");
+        const review = action === "review-task";
+        if (!review && (!task.messageId || !museThreadUrl(task.threadUrl))) {
+          throw new Error("没有可核对的本轮消息编号，请在原对话核对后关联文件。");
+        }
+        media = await this.runExclusive(review ? "打开原对话" : "找回成品", async () => {
+          if (!this.#accounts.get(task.accountId)) throw new Error("原账号已移除，可关联已下载的文件。");
+          return visitTaskThread(this.#browser, task, url, { review, visible: !this.settings().headlessAfterLogin, log: this.#log });
+        }, { accountId: task.accountId });
+        if (review) return { ok: true };
+        if (media.messageId !== task.messageId || media.threadUrl !== url || media.kind !== task.kind) {
+          throw new Error("无法确认成品属于这条消息。");
+        }
+        if (media.previewOnly) throw new Error("目前只能读到预览图。记录仍待处理，可稍后找回原图。");
+        file = this.#storeMedia(media, task.kind).file;
+      }
+      let delivered;
+      try {
+        if (!this.#tasks.recent().some(row => row.id === taskId)) throw new Error("任务已超出最近记录范围。");
+        delivered = this.#tasks.update(taskId, { state: TASK_STATE.DELIVERED, media: file, previewOnly: media?.previewOnly,
+          turn: task.turn ?? media?.turn,
+          resolvedBy: media ? "muse" : "local" });
+      } catch (error) {
+        rmSync(file, { force: true });
+        throw error;
+      }
+      this.#mediaBytesCache = undefined;
+      this.#rememberDeliveredThread(delivered);
+      return { ok: true };
+    } finally {
+      this.#followUps.delete(taskId);
+    }
   }
 
   /**
@@ -1839,6 +1901,7 @@ class MuseRuntime {
           accountId: account.id,
           accountLabel: account.label,
           sendAttemptedAt: Date.now(),
+          threadUrl: revision?.threadUrl,
           note: files.length > 0 ? `参考素材 ${upload.attached} 个已就绪` : "无参考素材",
         });
         if (this.#tasks.get(task.id)?.state !== TASK_STATE.POSSIBLY_SENT) {
@@ -1922,6 +1985,19 @@ class MuseRuntime {
           state: TASK_STATE.ACCEPTED,
           note: `送达证据：${delivery.evidence}`,
         });
+        const rememberRound = round => this.#tasks.update(task.id, round);
+        const landed = delivery.snapshot;
+        const position = revision?.turn ?? baseline.users?.length ?? 0;
+        const echo = landed?.users?.[position];
+        const url = museThreadUrl(landed?.href);
+        let savedRound;
+        if (url && (!revision || url === revision.threadUrl) && echo &&
+            !(echo.id && baseline.users?.some(row => row.id === echo.id)) &&
+            await page.matchesSubmission(landed, echo, position, outgoing).catch(() => false)) {
+          const round = { threadUrl: url, messageId: echo.id, turn: position + 1 };
+          rememberRound(round);
+          if (echo.id) savedRound = round;
+        }
 
         /**
          * Two different questions, two different answers.
@@ -1962,7 +2038,8 @@ class MuseRuntime {
            * reported `unknown` at ~300 s with the result still upstream.
            */
           const deadline = Date.now() + (kind === "video" ? config.videoTimeoutSeconds : config.imageTimeoutSeconds) * 1000;
-          media = await page.waitMedia(baseline, { kind, deadline, revision, expectedPrompt: outgoing, referenceSources: sources });
+          media = await page.waitMedia(baseline, { kind, deadline, revision, expectedPrompt: outgoing,
+            referenceSources: sources, savedRound, onRound: rememberRound });
         } catch (error) {
           const failure = asFailure(error, { stage: "media" });
           // Explicit refusals are final answers, even though delivery was confirmed.
@@ -1986,6 +2063,8 @@ class MuseRuntime {
         try {
           stored = this.#storeMedia(media, kind);
         } catch (cause) {
+          const threadUrl = museThreadUrl(media.threadUrl);
+          if (threadUrl && media.messageId) rememberRound({ threadUrl, messageId: media.messageId, turn: media.turn });
           throw new MuseFailure(
             `任务 ${task.id} 上游已生成，本地保存失败。请到账号 ${account.label}（${account.id}）的 Muse 会话取回成品，无需重新生成。` +
               ` 原因：${cause instanceof Error ? cause.message : String(cause)}`,
@@ -2015,13 +2094,7 @@ class MuseRuntime {
                 (roundCount === undefined ? "；消息附件未读到" : `；消息渲染 ${roundCount} 个`)),
         });
 
-        if (delivered?.threadUrl) {
-          try {
-            if (this.#threads.remember(delivered)) this.#threads.save();
-          } catch (error) {
-            this.#log("无法保存 Muse 对话索引：" + error.message);
-          }
-        }
+        this.#rememberDeliveredThread(delivered);
 
         /**
          * Refresh the readout after this task releases the page.
@@ -2106,6 +2179,15 @@ class MuseRuntime {
       bytes: media.bytes.length,
       mime: media.mime || MIME_BY_EXT[ext] || "application/octet-stream",
     };
+  }
+
+  #rememberDeliveredThread(task) {
+    if (!task?.threadUrl || !task.prompt || !task.accountId) return;
+    try {
+      if (this.#threads.remember(task)) this.#threads.save();
+    } catch (error) {
+      this.#log("无法保存 Muse 对话索引：" + error.message);
+    }
   }
 
   /**
@@ -2652,15 +2734,17 @@ class MuseRuntime {
        * same snapshot the composer pill polls.
        */
       history: this.#tasks
-        .list()
-        .filter((task) => [TASK_STATE.DELIVERED, TASK_STATE.GENERATED_UNSAVED, TASK_STATE.FAILED, TASK_STATE.UNKNOWN].includes(task.state))
-        .slice(0, 24)
+        .recent()
+        .filter((task) => [TASK_STATE.DELIVERED, TASK_STATE.GENERATED_UNSAVED, TASK_STATE.FAILED, TASK_STATE.UNKNOWN, TASK_STATE.CLOSED].includes(task.state))
         .map((task) => ({
           id: task.id,
           kind: task.kind,
           state: task.state,
           account: task.accountLabel,
           previewOnly: task.previewOnly,
+          resolvedBy: task.resolvedBy,
+          reviewable: needsFollowUp(task) && Boolean(this.#accounts.get(task.accountId) && this.#reviewUrl(task)),
+          recoverable: needsFollowUp(task) && Boolean(this.#accounts.get(task.accountId) && museThreadUrl(task.threadUrl) && task.messageId),
           at: task.createdAt,
           durationMs: task.durationMs,
           media: task.media === undefined ? undefined : basename(task.media),
@@ -3881,6 +3965,20 @@ export function apply(ctx, config) {
         }, loopbackRequest),
       );
 
+      disposers.push(register({
+        kind: "exact", path: TASK_FILE_PATH,
+        handler: async (req, res) => {
+          if (req.method !== "POST") return json(res, 405, { error: "method not allowed" });
+          if (req.headers["content-type"] !== "application/octet-stream") return json(res, 415, { error: "expected file bytes" });
+          try {
+            const id = new URL(req.url, "http://localhost").searchParams.get("taskId");
+            return json(res, 200, await runtime.followUp(id, "attach-task-file", req));
+          } catch (error) {
+            return json(res, 200, { ok: false, error: error.message });
+          }
+        },
+      }));
+
       // Media playback: token-named files only, and only for this machine.
       disposers.push(
         register({
@@ -3969,6 +4067,10 @@ export function apply(ctx, config) {
             const accountId = nonEmpty(asRecord(body).accountId);
             try {
               switch (action) {
+                case "review-task":
+                case "recover-task":
+                case "close-task":
+                  return json(res, 200, await runtime.followUp(nonEmpty(asRecord(body).taskId), action));
                 case "list-threads":
                 case "select-thread":
                 case "import-thread":

@@ -249,6 +249,34 @@ test("DSH returns the scoped Muse error card even when a preceding bubble still 
     deadline: Date.now() + 3500 }), e => e.code === "GENERATION_FAILED" && e.message.includes("输入文件损坏"));
 });
 
+test("read-only recovery finds the saved message among identical prompts and ignores unowned media", async t => {
+  if (!handle) return t.skip("no Chrome on this machine");
+  await run("<body><main></main></body>", pageSnapshot);
+  const images = await handle.js(`[640,720].map(size => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = size;
+    return canvas.toDataURL("image/png");
+  })`);
+  const html = images.map((src, i) => `<section data-message-item data-message-role="user" data-message-id="m${i}">
+    <span data-message-accessibility-surrogate>用户消息：相同的提示</span></section>
+    <section data-message-item data-message-role="assistant"><div data-testid="hatch-chat-attachment-presentation-image">
+    <img src="${src}"></div></section>`).join("");
+  await handle.js(`document.querySelector("main").innerHTML=${JSON.stringify(html)};
+    Promise.all([...document.images].map(img => img.decode()))`);
+  const page = new MusePage(handle);
+  const url = "https://muse.ai/thread/readonly";
+  const snapshot = page.snapshot.bind(page);
+  t.mock.method(page, "snapshot", async d => ({ ...await snapshot(d), href: url }));
+  t.mock.method(page, "sendOnce", () => assert.fail("recovery must never send"));
+  const read = (id, budget) => page.waitMedia({ attachments: [], agents: [], users: [] }, {
+    kind: "image", savedRound: { threadUrl: url, messageId: id }, deadline: Date.now() + budget });
+  const media = await read("m0", 4000);
+  assert.equal(media.width, 640);
+  assert.equal(media.messageId, "m0");
+  assert.deepEqual(media.bytes, Buffer.from(images[0].split(",")[1], "base64"));
+  await assert.rejects(read("missing", 250), { code: "MEDIA_TIMEOUT" });
+});
+
 test("a retry or another turn's failure cannot terminate the pending image", async t => {
   const page = new MusePage({ closed: false });
   const href = "https://muse.ai/thread/test-error";
