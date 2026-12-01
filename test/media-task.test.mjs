@@ -9,6 +9,9 @@ import { apply } from "../index.js";
 import { MuseBrowser } from "../lib/browser.js";
 import { MusePage } from "../lib/muse.js";
 import { TaskStore } from "../lib/store.js";
+import { DatabaseSync } from "node:sqlite";
+import { legacyThreadUrl } from "../lib/recovery.js";
+import { MuseFailure } from "../lib/pool.js";
 
 // Exercise the registered tools and the on-disk journal, replacing just the host
 // services and browser I/O. Each test owns its data directory and page state.
@@ -705,6 +708,62 @@ test("a preview or a different message cannot resolve an unknown task", async t 
     assert.match(response.error, message);
     assert.equal(f.tasks()[0].state, "unknown");
   }
+  assert.equal(f.state.sends, 0);
+});
+
+test("old fresh tasks recover only after a unique draft transition and a verified full message", async t => {
+  const url = "https://muse.ai/thread/old";
+  const task = { id: "old", state: "unknown", kind: "image", accountId: "acc-01", prompt: "full prompt", createdAt: 10000, sendAttemptedAt: 12000 };
+  const f = fixture(t, {}, undefined, [task]);
+  const profile = join(f.root, "profiles", "acc-01");
+  mkdirSync(join(profile, "Default"), { recursive: true });
+  const db = new DatabaseSync(join(profile, "Default", "History"));
+  try {
+    db.exec("CREATE TABLE urls(id INTEGER PRIMARY KEY,url TEXT); CREATE TABLE visits(id INTEGER PRIMARY KEY,url INTEGER,visit_time INTEGER)");
+    const visit = (id, address, ms) => {
+      db.prepare("INSERT INTO urls VALUES(?,?)").run(id, address);
+      db.prepare("INSERT INTO visits VALUES(?,?,?)").run(id, id, (BigInt(ms) + 11644473600000n) * 1000n);
+    };
+    visit(1, "https://muse.ai/thread/new", 10100);
+    visit(2, "https://muse.ai/thread/new", 11100);
+    visit(3, url, 13000);
+    visit(4, "https://muse.ai/thread/later", 73000);
+    assert.equal(await legacyThreadUrl(profile, task), url);
+    f.page("openThread", async opt => assert.equal(opt.url, url));
+    let duplicate = true;
+    f.page("snapshot", async () => ({ href: url, users: [{ id: "first", text: task.prompt }, ...(duplicate ? [{ id: "again", text: task.prompt }] : [])] }));
+    f.page("waitMedia", async (_, { savedRound }) => ({ ...image, ...savedRound }));
+    const recover = () => f.picker("", "recover-task", { taskId: task.id });
+    assert.match((await recover()).error, /重复提示词/);
+    assert.equal(f.tasks()[0].messageId, undefined);
+    visit(5, "https://muse.ai/thread/ambiguous", 14000);
+    assert.match((await recover()).error, /未能唯一定位/);
+    db.prepare("DELETE FROM visits WHERE id=5").run();
+    duplicate = false;
+    assert.equal((await recover()).ok, true);
+    const [saved] = f.tasks();
+    assert.deepEqual([saved.state, saved.threadUrl, saved.messageId, saved.turn], ["delivered", url, "first", 1]);
+    assert.equal(f.state.sends, 0);
+  } finally { db.close(); }
+});
+
+test("old revisions verify the parent and preserve an explicit upstream failure on recovery", async t => {
+  const url = "https://muse.ai/thread/same";
+  const parent = { id: "parent", state: "delivered", kind: "video", accountId: "acc-01", prompt: "original", turn: 1, threadUrl: url };
+  const task = { id: "edit", state: "unknown", kind: "video", accountId: "acc-01", prompt: "new edit", parentTaskId: parent.id, note: "old timeout" };
+  const f = fixture(t, {}, undefined, [task, parent]);
+  f.page("openThread", async () => {});
+  let parentText = "another request";
+  f.page("snapshot", async () => ({ href: url, users: [{ id: "p", text: parentText }, { id: "c", text: task.prompt }] }));
+  f.page("matchesSubmission", async (_, user, i, prompt) => user.text === prompt);
+  f.page("waitMedia", async () => { throw new MuseFailure("上游生成失败", { code: "GENERATION_FAILED", stage: "media" }); });
+  const recover = () => f.picker("", "recover-task", { taskId: task.id });
+  assert.match((await recover()).error, /上一轮/);
+  parentText = parent.prompt;
+  assert.equal((await recover()).ok, true);
+  const saved = f.tasks().find(row => row.id === task.id);
+  assert.deepEqual([saved.state, saved.turn, saved.messageId], ["failed", 2, "c"]);
+  assert.match(saved.note, /上游生成失败[\s\S]*old timeout/);
   assert.equal(f.state.sends, 0);
 });
 

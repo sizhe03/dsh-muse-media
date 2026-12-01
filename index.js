@@ -58,7 +58,7 @@ const VERSION = (() => {
 
 import { MuseBrowser, MusePaths, locateChrome } from "./lib/browser.js";
 import { MusePage, THREAD_URL, isPromptComplete, museThreadUrl } from "./lib/muse.js";
-import { importTaskFile, needsFollowUp, visitTaskThread } from "./lib/recovery.js";
+import { canTraceFreshTask, importTaskFile, legacyThreadUrl, LEGACY_INDEPENDENT_HINT, needsFollowUp, visitTaskThread } from "./lib/recovery.js";
 import { MAIN_CHAT, SIDE_CHAT_RULE, VIDEO_RULE, findVideoRequest, ruleMessage, readRuleReply, readyRuleChat } from "./lib/memory-rule.js";
 import { AccountStore, TaskStore, ThreadLibrary, ACCOUNT_STATUS, TASK_STATE } from "./lib/store.js";
 import {
@@ -162,10 +162,6 @@ const DEFAULTS = {
   autoSetMemoryRule: true,
   autoSetVideoRule: true,
 };
-
-// Match old task transcripts when reopening a pre-migration generation. Never sent.
-const LEGACY_INDEPENDENT_HINT =
-  "请独立完成本次生成，以本条描述和本次上传的参考素材为准。除非本条明确要求延续，否则不要沿用以往对话或作品中的角色、场景、构图和风格。";
 
 function asRecord(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? value : {};
@@ -674,6 +670,21 @@ class MuseRuntime {
       (parent && parent.accountId === task.accountId ? museThreadUrl(parent.threadUrl) : undefined);
   }
 
+  #recoveryTurn(task) {
+    const url = museThreadUrl(task.threadUrl);
+    if (url && task.messageId) return task.turn || 1;
+    if (!task.prompt?.trim()) return;
+    if (task.parentTaskId) {
+      const parent = this.#tasks.get(task.parentTaskId);
+      if (parent?.accountId === task.accountId && museThreadUrl(parent.threadUrl) &&
+          (!url || url === museThreadUrl(parent.threadUrl)) && Number.isSafeInteger(parent.turn) && parent.turn > 0 &&
+          (!task.turn || task.turn === parent.turn + 1) && (parent.messageId || parent.prompt)) return parent.turn + 1;
+      return;
+    }
+    if (url && Number.isSafeInteger(task.turn) && task.turn > 0) return task.turn;
+    if (canTraceFreshTask(task) && (!task.turn || task.turn === 1)) return 1;
+  }
+
   async followUp(taskId, action, stream) {
     const task = this.#tasks.recent().find(row => row.id === taskId);
     if (!needsFollowUp(task)) throw new Error("这条记录已处理或已不在最近的任务中。");
@@ -688,28 +699,36 @@ class MuseRuntime {
       if (action === "attach-task-file") {
         file = await importTaskFile(stream, this.#paths.root, this.mediaDir(), task.kind);
       } else {
-        const url = this.#reviewUrl(task);
-        if (!url) throw new Error("旧记录没有保存原对话地址，可关联已下载的文件。");
         const review = action === "review-task";
-        if (!review && (!task.messageId || !museThreadUrl(task.threadUrl))) {
-          throw new Error("没有可核对的本轮消息编号，请在原对话核对后关联文件。");
-        }
+        const turn = this.#recoveryTurn(task);
+        if (!review && !turn) throw new Error("缺少可核对的原始消息信息，请在 Muse 核对后关联文件。");
+        let url = this.#reviewUrl(task);
         let expectedId = task.messageId;
         media = await this.runExclusive(review ? "打开原对话" : "找回成品", async () => {
           if (!this.#accounts.get(task.accountId)) throw new Error("原账号已移除，可关联已下载的文件。");
-          return visitTaskThread(this.#browser, task, url, {
+          if (!url && !review) url = await legacyThreadUrl(this.#paths.profileDir(task.accountId), task);
+          if (!url) throw new Error("未能唯一定位生成时的 Muse 对话。可在 Muse 核对后关联已下载的文件。");
+          return visitTaskThread(this.#browser, { ...task, turn, messageId: museThreadUrl(task.threadUrl) ? task.messageId : undefined }, url, {
             review, visible: !this.settings().headlessAfterLogin, log: this.#log,
             parent: task.parentTaskId && this.#tasks.get(task.parentTaskId),
             onRound: round => {
-              if (round.threadUrl === url && round.turn === task.turn && round.messageId) {
+              if (round.threadUrl === url && round.turn === turn && round.messageId) {
                 this.#tasks.update(taskId, round);
                 expectedId = round.messageId;
               }
             },
           });
-        }, { accountId: task.accountId });
+        }, { accountId: task.accountId }).catch(error => {
+          if (!review && expectedId && task.state === TASK_STATE.UNKNOWN && error instanceof MuseFailure &&
+              error.stage === "media" && ["GENERATION_FAILED", "REGION_UNAVAILABLE", "CONTENT_REFUSED"].includes(error.code)) {
+            this.#tasks.update(taskId, { state: TASK_STATE.FAILED, note: [error.message, task.note].filter(Boolean).join("\n\n") });
+            return;
+          }
+          throw error;
+        });
         if (review) return { ok: true };
-        if (media.messageId !== expectedId || media.threadUrl !== url || media.kind !== task.kind) {
+        if (!media && this.#tasks.get(taskId)?.state === TASK_STATE.FAILED) return { ok: true };
+        if (!expectedId || media.messageId !== expectedId || media.threadUrl !== url || media.kind !== task.kind) {
           throw new Error("无法确认成品属于这条消息。");
         }
         if (media.previewOnly) throw new Error("目前只能读到预览图。记录仍待处理，可稍后找回原图。");
@@ -2754,7 +2773,8 @@ class MuseRuntime {
           previewOnly: task.previewOnly,
           resolvedBy: task.resolvedBy,
           reviewable: needsFollowUp(task) && Boolean(this.#accounts.get(task.accountId) && this.#reviewUrl(task)),
-          recoverable: needsFollowUp(task) && Boolean(this.#accounts.get(task.accountId) && museThreadUrl(task.threadUrl) && task.messageId),
+          recoverable: needsFollowUp(task) && Boolean(this.#accounts.get(task.accountId) && this.#recoveryTurn(task)),
+          legacyRecovery: needsFollowUp(task) && !task.messageId && Boolean(this.#recoveryTurn(task)),
           at: task.createdAt,
           durationMs: task.durationMs,
           media: task.media === undefined ? undefined : basename(task.media),
