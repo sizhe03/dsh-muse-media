@@ -14,9 +14,11 @@ Generate images and videos in a DSH conversation with your own Muse account. Ask
 - **Blank sign-in window?** Open the same address in your usual Chrome or Edge browser. If both are blank, check whether your network can reach Muse. If the site works there and only the plugin window stays blank, follow the plugin troubleshooting steps.
 - **Muse says the feature is unavailable in your region?** Use it in a region where Muse offers it, with an eligible account. If only video is restricted, you can still use image generation if it works on the web. For video, wait for access or use a service available locally. [Troubleshooting and observed results](docs/TROUBLESHOOTING.md#english) · [Muse Help Centre](https://www.meta.com/en-gb/help/superintelligence/1303670544995562/)
 
-![Two results from the same Muse thread: the original teal mug on the left and its deep red revision on the right](docs/muse-cover.png)
+## Image example · Café portraits from afternoon to blue hour
 
-> “Change the glaze to deep red and keep everything else the same.” These are the two previews saved during that revision.
+![Five Muse portraits at a café door, from an afternoon glance back to a blue-hour profile in black Mary Janes](docs/muse-cover.png)
+
+Image 10 started with a text prompt. Two edits in the same Muse chat changed the lettering on the glass (06), then shifted the street into blue hour (05). The last two selections used uploaded references. Image 03 used 04 to turn the subject to the left. Image 01 used 02 to swap pale flats for black Mary Janes. [Open the five originals, exact prompts and uploaded references](docs/examples/cafe-portrait/README.en.md)
 
 ## Video example · Seamless looping avatar
 
@@ -37,7 +39,7 @@ The finished avatar is a looping MP4 video. Make it in two turns in DSH:
 2. Go to **Settings → Muse**, select **Add account**, then **Open sign-in window** on the account row. Sign in to Muse in that browser window.
 3. Return to Settings and wait for the account to show **Ready**. If the status hasn’t updated, select **Verify sign-in**.
 
-Once installed, ask in the conversation: “Use Muse to draw a teal ceramic mug on a white background.” To try video, attach the mug image and ask “Use Muse to make a four-second video starting from this frame, with the camera moving slowly toward the rim.” Each generation uses the selected Muse account’s allowance and runs through your installed Chrome, Chromium or Edge.
+Once installed, ask DSH to generate an image with Muse and paste the prompt for portrait 10. To try video, attach the still from the looping avatar example and send its video prompt. Each generation uses the selected Muse account’s allowance and runs through your installed Chrome, Chromium or Edge.
 
 See the [manifest](package.json) for compatible DSH and Node versions. Market installs receive updates through DSH. For local development, the package is also available on [npm](https://www.npmjs.com/package/dsh-muse-media):
 
@@ -55,7 +57,7 @@ https://raw.githubusercontent.com/sizhe03/dsh-muse-media/main/market-index.json
 
 ## Continue an image or video
 
-After drawing the mug, ask “Change the glaze to deep red and keep the shape and lighting.” **Automatic** opens a fresh Muse conversation for new work and returns to the original account and conversation for edits.
+After generating portrait 10, ask “Keep the person and the afternoon light. Replace the drawings on the glass with white handwritten lettering.” **Automatic** opens a fresh Muse conversation for new work and returns to the original account and conversation for edits.
 
 To revisit an older project, select **Muse** beside the DSH composer and search by title or account. Once selected, image and video requests in **this DSH chat** continue from the latest turn in that Muse conversation. Choose **Automatic** to unpin it. If it is missing from the list, expand the link option, select the original account, and paste the Muse conversation URL.
 
