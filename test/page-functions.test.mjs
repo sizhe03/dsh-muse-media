@@ -188,6 +188,46 @@ test("a reopened conversation ignores delayed prior media and returns only this 
   await assert.rejects(page.openRevision(revision, ["原图"]), { code: "REVISION_UNAVAILABLE" });
 });
 
+test("a fresh draft changing IDs delivers the original from its own lightbox", async t => {
+  if (!handle) return t.skip("no Chrome on this machine");
+  const url = "https://muse.ai/thread/offline-lightbox";
+  const html = `<meta charset="utf-8"><main><section data-message-item data-message-role="user" data-message-id="saved">
+    <p class="hatch-chat-groupable-bubble chat-user-bubble">test image</p>
+    <div data-testid="hatch-chat-attachment-presentation-image"><button data-pel-click="chat_media_click" onclick="window.wrong=true"><img></button></div>
+    </section><section data-message-item data-message-role="assistant">
+    <div data-testid="hatch-chat-attachment-presentation-image"><button data-pel-click="chat_media_click" id="output"><img></button></div>
+    </section></main><script>function png(size){const c=document.createElement("canvas");c.width=size;c.height=size;return c.toDataURL()}
+    const thumb=png(498); for(const img of document.images)img.src=thumb;
+    window.original=png(900);
+    output.onclick=()=>{const el=document.createElement("div");el.id="viewer";el.setAttribute("data-hatch-media-lightbox","true");
+    el.setAttribute("role","dialog");el.innerHTML='<img class="object-contain"><img class="blurred"><button data-pel-click="media_close">close</button>';
+    document.body.append(el);el.querySelector(".blurred").src=png(1400);el.querySelector(".object-contain").src=window.original;
+    el.querySelector("button").onclick=()=>el.remove()};</script>`;
+  await handle.send("Fetch.enable", { patterns: [{ urlPattern: "*" }] });
+  const off = handle.on("Fetch.requestPaused", event => {
+    void handle.send("Fetch.fulfillRequest", { requestId: event.requestId, responseCode: 200,
+      responseHeaders: [{ name: "Content-Type", value: "text/html; charset=utf-8" }], body: Buffer.from(html).toString("base64") });
+  });
+  try {
+    await handle.navigate(url);
+    const page = new MusePage(handle);
+    const draft = { href: "https://muse.ai/thread/new", users: [], agents: [], attachments: [], tail: "" };
+    const read = page.snapshot.bind(page);
+    let polls = 0, anchor;
+    t.mock.method(page, "snapshot", deadline => ++polls === 1 ?
+      { ...draft, users: [{ index: 0, id: "optimistic", text: "test image" }] } : read(deadline));
+    const result = await page.waitMedia(draft, { kind: "image", expectedPrompt: "test image",
+      onRound: round => { anchor = round; }, deadline: Date.now() + 6500 });
+    assert.deepEqual(anchor, { threadUrl: url, turn: 1, messageId: "saved" });
+    assert.equal(result.previewOnly, false);
+    assert.deepEqual(result.bytes, Buffer.from((await handle.js("window.original")).split(",")[1], "base64"));
+    assert.equal(await handle.js("!window.wrong && !document.getElementById('viewer')"), true);
+  } finally {
+    off();
+    await handle.send("Fetch.disable");
+  }
+});
+
 test("a virtualized conversation keeps turn 3's image when turn 4 arrives", async t => {
   if (!handle) return t.skip("no Chrome on this machine");
   const threadUrl = "https://muse.ai/thread/virtual";

@@ -1987,7 +1987,7 @@ class MuseRuntime {
         });
         const rememberRound = round => this.#tasks.update(task.id, round);
         const landed = delivery.snapshot;
-        const position = revision?.turn ?? baseline.users?.length ?? 0;
+        const position = revision?.turn ?? (baseline.href === THREAD_URL ? 0 : baseline.users?.length ?? 0);
         const echo = landed?.users?.[position];
         const url = museThreadUrl(landed?.href);
         let savedRound;
