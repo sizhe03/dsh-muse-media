@@ -60,19 +60,20 @@ window.__ModuleLoader__.load({
           viewBox: "0 0 24 24",
           width: size,
           height: size,
-          fill: "none",
+          fill: "currentColor",
           "aria-hidden": "true",
           focusable: "false",
           style: { display: "block" },
         },
         h("path", {
-          d: "M3 14.4C3 8.9 6.8 4 12 4c4.5 0 7.4 3.3 8 7.8.3 2 .7 3.4 1.5 4.5.4.6.1 1.3-.6 1.5-1.2.3-2.4.1-3.5-.4-1.5 1.6-3.7 2.5-6.4 2.5-4.7 0-8-1.9-8-5.5Z",
-          stroke: "currentColor",
-          strokeWidth: 1.8,
-          strokeLinejoin: "round",
+          fillRule: "evenodd",
+          d: "M12 2C6.6 2 3.2 5.9 3.1 11.1c0 3.1-.4 4.8-1.5 6.4 1.1 1.3 3 1.9 5.1 1.7a7.4 7.4 0 0 0 10.6 0c2.1.2 4-.4 5.1-1.7-1.1-1.6-1.5-3.3-1.5-6.4C20.8 5.9 17.4 2 12 2Z " +
+            "M5.8 11.8c2.8-.6 5.2-2.4 6.6-4.7.1 1.2-.2 2.4-.8 3.4 1.8-.3 3.1-1.2 4.1-2.4.4 1.6 1.4 3 2.5 3.8v1.9c0 3.5-2.6 6.4-6.2 6.4s-6.2-2.9-6.2-6.4Z",
         }),
-        h("circle", { cx: 8.1, cy: 12.7, r: 1.2, fill: "currentColor" }),
-        h("circle", { cx: 13.4, cy: 12.1, r: 1.2, fill: "currentColor" }),
+        h("circle", { cx: 9.2, cy: 13.8, r: 1 }),
+        h("circle", { cx: 14.8, cy: 13.8, r: 1 }),
+        h("path", { d: "M10.6 16.7q1.4 1.4 2.8 0", fill: "none", stroke: "currentColor",
+          strokeWidth: 1.25, strokeLinecap: "round" }),
       );
     }
 
