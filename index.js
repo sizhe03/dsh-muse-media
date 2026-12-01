@@ -706,7 +706,17 @@ class MuseRuntime {
         let expectedId = task.messageId;
         media = await this.runExclusive(review ? "打开原对话" : "找回成品", async () => {
           if (!this.#accounts.get(task.accountId)) throw new Error("原账号已移除，可关联已下载的文件。");
-          if (!url && !review) url = await legacyThreadUrl(this.#paths.profileDir(task.accountId), task);
+          if (!url && !review) {
+            const profile = this.#paths.profileDir(task.accountId);
+            try {
+              url = await legacyThreadUrl(profile, task);
+            } catch (error) {
+              const running = this.#browser.runningAccounts().find(row => row.accountId === task.accountId);
+              if (error.code !== "HISTORY_BUSY" || running?.visible !== false) throw error;
+              await this.#browser.close(task.accountId, { reason: "读取旧任务的对话地址" });
+              url = await legacyThreadUrl(profile, task);
+            }
+          }
           if (!url) throw new Error("未能唯一定位生成时的 Muse 对话。可在 Muse 核对后关联已下载的文件。");
           return visitTaskThread(this.#browser, { ...task, turn, messageId: museThreadUrl(task.threadUrl) ? task.messageId : undefined }, url, {
             review, visible: !this.settings().headlessAfterLogin, log: this.#log,
