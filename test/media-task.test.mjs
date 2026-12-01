@@ -66,7 +66,7 @@ function fixture(t, config = {}, accounts = [{ id: "acc-01", label: "Studio", st
     rmSync(home, { recursive: true, force: true });
   });
   return {
-    state, root, page, registry,
+    state, root, page, registry, attachments: services.attachments,
     async attach(id, bytes) {
       const path = "/plugins/dsh-muse-media/task-file";
       const req = Readable.from([bytes]);
@@ -445,6 +445,51 @@ const sourceBrief = "为频道 @audio88 生成头像。4096 × 4096，PNG，sRGB
 const promptSource = { start: "为频道 @audio88", end: "保留完整方图。" };
 const human = (text) => ({ role: "user", source: { kind: "user" }, content: [{ type: "text", text }] });
 const callContext = (...messages) => ({ agent: { session: { deriveMessages: () => messages } } });
+
+for (const kind of ["image", "video"]) {
+  test(`${kind} uploads verified session attachments in the order requested`, async t => {
+    const f = fixture(t);
+    const jpeg = { attachmentId: "sha256:" + "1".repeat(64), mediaType: "image/jpeg", bytes: 4, width: 20, height: 30 };
+    const webp = { attachmentId: "sha256:" + "2".repeat(64), mediaType: "image/webp", bytes: 5, width: 32, height: 24 };
+    const context = callContext(
+      { role: "user", content: [{ type: "image", attachment: jpeg }] },
+      { role: "tool", content: [{ type: "image", attachment: webp }] },
+    );
+    const expected = [webp, jpeg, webp];
+    const reads = [];
+    f.attachments.readImage = async ref => {
+      assert.deepEqual(ref, expected[reads.length]);
+      reads.push(ref);
+      return { ref, data: Buffer.alloc(ref.bytes, ref.width) };
+    };
+    f.page("attachFiles", async files => {
+      assert.deepEqual(files.map(file => file.split(".").at(-1)), ["webp", "jpg", "webp"]);
+      files.forEach((file, i) => assert.deepEqual(readFileSync(file), Buffer.alloc(expected[i].bytes, expected[i].width)));
+      return { attached: files.length };
+    });
+    f.page("waitMedia", async () => ({ ...image, kind, mime: kind === "video" ? "video/mp4" : image.mime }));
+    const ids = expected.map(ref => ref.attachmentId);
+    await f.registry.get("muse_draw_" + kind).execute({ prompt: "test", image: JSON.stringify(ids) }, context);
+    assert.equal(reads.length, 3);
+    assert.equal(f.tasks()[0].state, "delivered");
+    assert.equal(f.state.sends, 1);
+  });
+}
+
+test("unavailable references and failed verification stop before sending and record distinct reasons", async t => {
+  const f = fixture(t);
+  const ref = { attachmentId: "sha256:" + "3".repeat(64), mediaType: "image/jpeg", bytes: 9, width: 3, height: 5 };
+  const args = { image: ref.attachmentId, prompt: "test" };
+  const draw = ctx => f.registry.get("muse_draw_image").execute(args, ctx);
+  const context = callContext({ role: "user", content: [{ type: "image", attachment: ref }] });
+  await assert.rejects(draw(callContext(human(ref.attachmentId))), /当前对话中找不到/);
+  for (const [code, reason] of [["ATTACHMENT_NOT_FOUND", /附件库中已不存在/], ["ATTACHMENT_CORRUPT", /未通过 DSH 的内容或元数据校验/]]) {
+    f.attachments.readImage = async () => { throw Object.assign(new Error(), { code }); };
+    await assert.rejects(draw(context), reason);
+    assert.match(f.tasks()[0].note, reason);
+  }
+  assert.equal(f.state.sends, 0);
+});
 
 for (const kind of ["image", "video"]) {
   test(`${kind} resolves a user-selected range before entering the composer`, async (t) => {

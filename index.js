@@ -1307,6 +1307,7 @@ class MuseRuntime {
   }
 
   async #resolveReference(value, dir, index) {
+    if (value?.attachmentId) return this.#readAttachmentTo(value, dir, index);
     const raw = typeof value === "string" ? value.trim() : "";
     if (raw === "") {
       throw new MuseFailure(`第 ${index + 1} 个参考图是空字符串。`, {
@@ -1353,8 +1354,9 @@ class MuseRuntime {
     if (existsSync(raw)) return { path: raw, source: raw };
 
     if (raw.startsWith("sha256:")) {
-      const attached = await this.#readAttachmentTo(raw, dir, index);
-      if (attached !== undefined) return attached;
+      throw new MuseFailure(`在当前对话中找不到第 ${index + 1} 张图片附件（${raw}）。请重新附上图片，或传入本机文件路径。`, {
+        code: "REFERENCE_MISSING", kind: FAILURE.ATTACHMENT_INCOMPLETE,
+      });
     }
 
     throw new MuseFailure(
@@ -1363,24 +1365,27 @@ class MuseRuntime {
     );
   }
 
-  async #readAttachmentTo(attachmentId, dir, index) {
+  async #readAttachmentTo(ref, dir, index) {
     const attachments = this.#attachments;
-    if (attachments === undefined) return undefined;
-    try {
-      const stored = await attachments.readImage({
-        attachmentId,
-        mediaType: "image/png",
-        bytes: 0,
-        width: 1,
-        height: 1,
+    if (typeof attachments?.readImage !== "function") {
+      throw new MuseFailure("当前 DSH 未提供图片附件读取服务，请传入本机文件路径。", {
+        code: "NO_ATTACHMENTS", kind: FAILURE.ATTACHMENT_INCOMPLETE,
       });
-      const ext = MEDIA_EXT[stored.ref.mediaType] ?? ".png";
-      const path = join(dir, `reference-${index + 1}${ext}`);
-      writeFileSync(path, Buffer.from(stored.data));
-      return { path, source: attachmentId };
-    } catch {
-      return undefined;
     }
+    let stored;
+    try {
+      stored = await attachments.readImage(ref);
+    } catch (cause) {
+      const reason = cause?.code === "ATTACHMENT_NOT_FOUND" ? "在 DSH 附件库中已不存在"
+        : cause?.code === "ATTACHMENT_CORRUPT" ? "未通过 DSH 的内容或元数据校验"
+        : `读取失败（${cause?.code || cause?.message || "未知原因"}）`;
+      throw new MuseFailure(`第 ${index + 1} 张图片附件${reason}。请重新附上图片，或传入本机文件路径。`, {
+        code: "REFERENCE_UNREADABLE", kind: FAILURE.ATTACHMENT_INCOMPLETE, cause,
+      });
+    }
+    const path = join(dir, `reference-${index + 1}${MEDIA_EXT[stored.ref.mediaType]}`);
+    writeFileSync(path, stored.data);
+    return { path, source: ref.attachmentId };
   }
 
   /** Store an image result through the Host attachment service. */
@@ -1523,10 +1528,9 @@ class MuseRuntime {
        * originals are temporary copies that may be gone by the time anyone reads the record.
        */
       references: (references ?? [])
-        .map((entry) => {
-          const resolved = normalizeImageArgument(entry) ?? entry;
-          return typeof resolved === "string" ? basename(resolved) : undefined;
-        })
+        .map(entry => typeof entry === "string"
+          ? (entry.startsWith("data:") ? undefined : basename(entry))
+          : (entry.name ? basename(entry.name) : entry.attachmentId))
         .filter(Boolean),
     });
 
@@ -3295,7 +3299,7 @@ const IMAGE_SIZE = ["1:1", "16:9", "9:16", "4:3", "3:4"];
 const MAX_IMAGE_REFERENCES = 10;
 const MAX_VIDEO_REFERENCES = 10;
 
-function normalizeImageArgument(value) {
+function normalizeImageArgument(value, session) {
   if (value === undefined || value === null) return undefined;
   /**
    * Tolerate a JSON-encoded array.
@@ -3325,7 +3329,19 @@ function normalizeImageArgument(value) {
     }
     out.push(entry.trim());
   }
-  return out.length === 0 ? undefined : out;
+  if (!out.length) return undefined;
+  const wanted = new Set(out.filter(entry => entry.startsWith("sha256:")));
+  if (!wanted.size || typeof session?.deriveMessages !== "function") return out;
+  // Both user uploads and image results rendered by tools carry durable DSH refs.
+  const refs = new Map();
+  for (const message of session.deriveMessages()) {
+    for (const block of message.content) {
+      const ref = block.type === "image" && block.attachment;
+      if (ref && wanted.delete(ref.attachmentId)) refs.set(ref.attachmentId, ref);
+    }
+    if (!wanted.size) break;
+  }
+  return out.map(entry => refs.get(entry) ?? entry);
 }
 
 /**
@@ -3584,7 +3600,7 @@ function imageTool(runtime) {
           kind: FAILURE.INVALID,
         });
       }
-      const references = normalizeImageArgument(record.image);
+      const references = normalizeImageArgument(record.image, exec?.agent?.session);
       // Muse's chat surface has no aspect control, so the size rides in the
       // prompt as an explicit instruction rather than being silently dropped.
       const prompt =
@@ -3740,7 +3756,7 @@ function videoTool(runtime) {
         prompt,
         // Several references are allowed, matching what the composer accepts. The
         // first is the starting frame; what Muse does with the rest is undocumented.
-        references: normalizeImageArgument(record.image),
+        references: normalizeImageArgument(record.image, exec?.agent?.session),
       });
       const elapsed = (Date.now() - startedAt) / 1000;
       return {
