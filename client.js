@@ -60,20 +60,15 @@ window.__ModuleLoader__.load({
           viewBox: "0 0 24 24",
           width: size,
           height: size,
-          fill: "none",
-          stroke: "currentColor",
-          strokeWidth: 1.7,
-          strokeLinecap: "round",
-          strokeLinejoin: "round",
+          fill: "currentColor",
           "aria-hidden": "true",
           focusable: "false",
           style: { display: "block" },
         },
-        // A ring, with three blades crossing it: an aperture, not a gear.
-        h("circle", { cx: 12, cy: 12, r: 8.2 }),
-        h("path", { d: "M12 3.8 L15.6 10" }),
-        h("path", { d: "M19.4 15.5 L12.4 16.4" }),
-        h("path", { d: "M6.6 18.2 L8.4 11.2" }),
+        // A single folded M with an open centre, also legible in the 16px sidebar.
+        h("path", {
+          d: "M2 19 5.1 6.4C5.3 5.6 5.9 5 6.8 5h1.6l3.9 7.7 5.6-7.1c.3-.4.8-.6 1.3-.6H22l-3.5 14h-3.6l2.1-8.3-4.3 5.5c-.5.6-1.5.5-1.9-.2l-3.1-6.1L5.5 19Z",
+        }),
       );
     }
 
@@ -2017,9 +2012,6 @@ window.__ModuleLoader__.load({
        * — so registering the section without an icon is why this plugin's entry
        * looked like every other unconfigured row. Both registrations are made in one
        * place so the id cannot drift apart.
-       *
-       * The mark is a simple aperture/iris: a ring with three blades, which reads at
-       * 16px and does not collide with the shipped gear, key, or grid glyphs.
        */
       ctx.slots.inject("settings.section.icon", () =>
         ctx.slots.register(
