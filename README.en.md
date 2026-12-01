@@ -1,19 +1,21 @@
-# Muse Media for DeepSeek Harness
+<h1 align="center">Muse Media for DeepSeek Harness</h1>
 
-[![npm version](https://img.shields.io/npm/v/dsh-muse-media.svg)](https://www.npmjs.com/package/dsh-muse-media)
-[![npm downloads](https://img.shields.io/npm/dm/dsh-muse-media.svg)](https://www.npmjs.com/package/dsh-muse-media)
-[![license](https://img.shields.io/npm/l/dsh-muse-media.svg)](./LICENSE)
-[![DeepSeek Harness](https://img.shields.io/badge/DeepSeek%20Harness-plugin-2f6fed)](#install-and-sign-in)
+<p align="center">Generate images and videos with your Muse account. Revise a work in its original chat and bring the full-size result back to DSH.</p>
 
-Generate images and videos in a DSH conversation with your own Muse account. Ask for a change to revise the last result, or open its saved file directly from History.
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-muse-media"><img src="https://img.shields.io/npm/v/dsh-muse-media.svg" alt="npm version"></a>
+  <a href="https://www.npmjs.com/package/dsh-muse-media"><img src="https://img.shields.io/npm/dm/dsh-muse-media.svg" alt="npm downloads"></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/npm/l/dsh-muse-media.svg" alt="license"></a>
+  <a href="#install-and-sign-in"><img src="https://img.shields.io/badge/DeepSeek%20Harness-plugin-2f6fed" alt="DeepSeek Harness"></a>
+</p>
 
-[中文](README.md) · [Install and sign in](#install-and-sign-in) · [Release notes](https://github.com/sizhe03/dsh-muse-media/releases/latest) · [Report an issue](https://github.com/sizhe03/dsh-muse-media/issues/new/choose)
+<p align="center"><a href="#install-and-sign-in">Install</a> · <a href="docs/examples/cafe-portrait/README.en.md">Gallery and prompts</a> · <a href="#find-the-saved-file">Recover a result</a> · <a href="https://github.com/sizhe03/dsh-muse-media/releases/latest">Release notes</a> · <a href="README.md">中文</a></p>
 
 **In mainland China? Before installing, sign in to [Muse](https://muse.ai/) and try the feature you need. Image and video access can differ.**
 
 <p align="center"><a href="docs/examples/cafe-portrait/05.webp"><img src="docs/examples/cafe-portrait/05.webp" width="540" alt="A woman looking back at a café door at blue hour, a lit phone in her hands"></a></p>
 
-**Blue hour at the café · Portrait 05.** One edit in the original Muse chat turned afternoon into dusk, lit the café windows and swapped the coffee cup for a glowing phone. [Compare all five portraits and see the prompts and references](docs/examples/cafe-portrait/README.en.md)
+<p align="center"><strong>Blue hour at the café · 05</strong><br>From afternoon light to dusk in one edit. <a href="docs/examples/cafe-portrait/README.en.md">See the five portraits and prompts</a></p>
 
 ## Video examples · Two takes from the same portrait
 
@@ -30,12 +32,12 @@ Both previews show the frame at 3 seconds.
 
 ## Install and sign in
 
-- **Blank sign-in window?** Open the same address in your usual Chrome or Edge browser. If both are blank, check whether your network can reach Muse. If the site works there and only the plugin window stays blank, follow the plugin troubleshooting steps.
-- **Muse says the feature is unavailable in your region?** Use it in a region where Muse offers it, with an eligible account. If only video is restricted, you can still use image generation if it works on the web. For video, wait for access or use a service available locally. [Troubleshooting and observed results](docs/TROUBLESHOOTING.md#english) · [Muse Help Centre](https://www.meta.com/en-gb/help/superintelligence/1303670544995562/)
-
 1. Search for **Muse media** in the DSH plugin market and install it.
 2. Go to **Settings → Muse**, select **Add account**, then **Open sign-in window** on the account row. Sign in to Muse in that browser window.
 3. Return to Settings and wait for the account to show **Ready**. If the status hasn’t updated, select **Verify sign-in**.
+
+- **Blank sign-in window?** Open the same address in your usual Chrome or Edge browser. If both are blank, check whether your network can reach Muse. If the site works there and only the plugin window stays blank, follow the plugin troubleshooting steps.
+- **Muse says the feature is unavailable in your region?** Use it in a region where Muse offers it, with an eligible account. If only video is restricted, you can still use image generation if it works on the web. For video, wait for access or use a service available locally. [Troubleshooting and observed results](docs/TROUBLESHOOTING.md#english) · [Muse Help Centre](https://www.meta.com/en-gb/help/superintelligence/1303670544995562/)
 
 Once installed, ask DSH to generate an image with Muse and paste the prompt for portrait 10. To try video, attach portrait 05 and send either video prompt above. Each generation uses the selected Muse account’s allowance and runs through your installed Chrome, Chromium or Edge.
 
@@ -68,6 +70,8 @@ To revisit an older project, select **Muse** beside the DSH composer and search 
 Go to **Settings → Muse → History**, find the work, and select **Show in folder**. Windows selects that exact file in Explorer. You can also download the image or video from its record, or expand the record to see its full path.
 
 If the record says **Preview only**, its download is the preview. Open the original Muse conversation from the record to look for the full-size download without spending another generation credit. For older records without a link, use the conversation history on Muse.
+
+**If a task says Outcome unknown**, open its history entry and select **Recover output** to check the original Muse message without sending another generation. If you already downloaded the file, attach it to the entry. You can also open the conversation in Muse or end follow-up.
 
 ## Accounts, usage and side chats
 

@@ -1,19 +1,21 @@
-# Muse 媒体 · DeepSeek Harness
+<h1 align="center">Muse 媒体 · DeepSeek Harness</h1>
 
-[![npm version](https://img.shields.io/npm/v/dsh-muse-media.svg)](https://www.npmjs.com/package/dsh-muse-media)
-[![npm downloads](https://img.shields.io/npm/dm/dsh-muse-media.svg)](https://www.npmjs.com/package/dsh-muse-media)
-[![license](https://img.shields.io/npm/l/dsh-muse-media.svg)](./LICENSE)
-[![DeepSeek Harness](https://img.shields.io/badge/DeepSeek%20Harness-plugin-2f6fed)](#安装与登录)
+<p align="center">用自己的 Muse 账号生图、做视频，在原对话里续改，把成品取回 DSH。</p>
 
-用自己的 Muse 账号，在 DSH 对话里生成图片和视频。想改刚才的作品，直接说要改哪里；想找原文件，去生成记录里点一下就能定位。
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-muse-media"><img src="https://img.shields.io/npm/v/dsh-muse-media.svg" alt="npm version"></a>
+  <a href="https://www.npmjs.com/package/dsh-muse-media"><img src="https://img.shields.io/npm/dm/dsh-muse-media.svg" alt="npm downloads"></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/npm/l/dsh-muse-media.svg" alt="license"></a>
+  <a href="#安装与登录"><img src="https://img.shields.io/badge/DeepSeek%20Harness-plugin-2f6fed" alt="DeepSeek Harness"></a>
+</p>
 
-[English](README.en.md) · [安装与登录](#安装与登录) · [版本说明](https://github.com/sizhe03/dsh-muse-media/releases/latest) · [报告问题](https://github.com/sizhe03/dsh-muse-media/issues/new/choose)
+<p align="center"><a href="#安装与登录">安装与登录</a> · <a href="docs/examples/cafe-portrait/README.md">作品与提示词</a> · <a href="#找到原图和原视频">找回成品</a> · <a href="https://github.com/sizhe03/dsh-muse-media/releases/latest">版本说明</a> · <a href="README.en.md">English</a></p>
 
 **中国大陆用户请在安装前登录 [Muse 网页](https://muse.ai/)，试一次要用的功能。生图和视频的地区权限可能不同。**
 
 <p align="center"><a href="docs/examples/cafe-portrait/05.webp"><img src="docs/examples/cafe-portrait/05.webp" width="540" alt="蓝调时刻，女孩手持亮屏手机回望镜头，身后是亮着暖灯的咖啡馆"></a></p>
 
-**咖啡馆门前的蓝调时刻 · 作品 05。** 这是在 06 的原对话里改出的一张图：午后变成傍晚，店内亮起暖灯，手里的纸杯换成亮屏手机。[对照五张作品、完整提示词和实传参考图](docs/examples/cafe-portrait/README.md)
+<p align="center"><strong>咖啡馆门前的蓝调时刻 · 05</strong><br>从午后到傍晚，来自同一对话里的一次续改。<a href="docs/examples/cafe-portrait/README.md">查看五张原图与逐轮提示词</a></p>
 
 ## 视频示例 · 同一张人像，两种镜头效果
 
@@ -30,12 +32,12 @@
 
 ## 安装与登录
 
-- **窗口打开却一直空白？** 在同一台电脑的普通 Chrome 或 Edge 里打开同一网址。两边都打不开，先检查网络能否访问 Muse；普通浏览器能用，只有插件窗口空白，再按插件故障排查。
-- **Muse 明确提示地区不可用？** 该功能需要在 Muse 已开放的地区、用有相应权限的账号使用。如果当前只有视频受限，可以继续用网页实测可用的生图功能；视频等 Muse 开放，或先用当地可用的视频工具。插件沿用网页权限。[地区排查与实测记录](docs/TROUBLESHOOTING.md#中文) · [Muse 官方帮助](https://www.meta.com/en-gb/help/superintelligence/1303670544995562/)
-
 1. 在 DSH 插件市场搜索 **Muse 媒体** 并安装。
 2. 打开 **设置 → Muse**，点 **新增账号**，再在账号行点 **打开登录窗口**。在弹出的浏览器里登录自己的 Muse 账号。
 3. 回到设置页，等账号显示 **可用**。如果状态还没更新，点 **验证登录**。
+
+- **窗口打开却一直空白？** 在同一台电脑的普通 Chrome 或 Edge 里打开同一网址。两边都打不开，先检查网络能否访问 Muse；普通浏览器能用，只有插件窗口空白，再按插件故障排查。
+- **Muse 明确提示地区不可用？** 该功能需要在 Muse 已开放的地区、用有相应权限的账号使用。如果当前只有视频受限，可以继续用网页实测可用的生图功能；视频等 Muse 开放，或先用当地可用的视频工具。插件沿用网页权限。[地区排查与实测记录](docs/TROUBLESHOOTING.md#中文) · [Muse 官方帮助](https://www.meta.com/en-gb/help/superintelligence/1303670544995562/)
 
 装好后，在对话里说「用 Muse 生图」，粘贴上面 10 号街拍的提示词即可。想试视频，可以上传 05 的首帧，再发送上面任一条视频提示词。每次生成使用所选 Muse 账号的额度，插件会调用本机安装的 Chrome、Chromium 或 Edge。
 
@@ -68,6 +70,8 @@ https://raw.githubusercontent.com/sizhe03/dsh-muse-media/main/market-index.json
 打开 **设置 → Muse → 生成记录**，找到对应作品，点 **打开文件所在位置**。Windows 会在资源管理器里直接选中那一份文件。也可以在记录里下载图片或视频，展开查看完整路径。
 
 如果记录标为 **仅预览**，下载按钮保存的是这张预览图。点 **打开 Muse 原对话** 查找上游可下载的原图，无需再次生成。缺少链接的旧记录可以从 Muse 的历史对话找回。
+
+**遇到「结果未知」**，打开那条生成记录，点 **找回成品**。插件会核对原账号、原对话里的那条消息，取回已经生成的文件，无需再生成一次。你也可以点 **去 Muse 核对**，关联自己下载的文件，或结束跟进。
 
 ## 账号、额度与旁聊
 
