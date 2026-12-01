@@ -55,6 +55,19 @@ function fixture(t, config = {}, accounts = [{ id: "acc-01", label: "Studio", st
     tools: { register(def) { registry.set(def.name, def); } },
     attachments: { imageLimits: { mediaTypes: ["image/png"] }, saveImage: async () => ({ attachmentId: "fixture" }) },
   };
+  /**
+   * `attachments` must be installed before `apply` reads it, but a test that replaces
+   * `f.attachments.readImage` is writing to the object the runtime already captured.
+   *
+   * Leaving that replacement in place leaked into the next test in the same file: a mock built
+   * around one test's `expected` array was still installed when a later test ran, so its assertion
+   * fired on an unrelated call. It stayed hidden because the leaked mock happened to be overwritten
+   * before the failing line — the order Node 24 uses. Node 22 ordered it the other way and the
+   * failure surfaced in CI only.
+   *
+   * Restore the readImage a fixture was created with, so no test can reach another's mock.
+   */
+  const initialReadImage = services.attachments.readImage;
   const ctx = {
     get: (name) => services[name], inject(names, bind) { if (names.every(name => services[name])) bind(ctx); },
     effect(fn) { const cleanup = fn(); if (typeof cleanup === "function") cleanups.push(cleanup); },
@@ -63,6 +76,8 @@ function fixture(t, config = {}, accounts = [{ id: "acc-01", label: "Studio", st
   t.after(async () => {
     await nextTurn();
     for (const cleanup of cleanups.reverse()) await cleanup();
+    // A no-op when the test never touched it; otherwise undo the leak.
+    services.attachments.readImage = initialReadImage;
     rmSync(home, { recursive: true, force: true });
   });
   return {
