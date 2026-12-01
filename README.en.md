@@ -15,18 +15,18 @@ Generate images and videos in a DSH conversation with your own Muse account. Ask
 
 **Blue hour at the café · Portrait 05.** One edit in the original Muse chat turned afternoon into dusk, lit the café windows and swapped the coffee cup for a glowing phone. [Compare all five portraits and see the prompts and references](docs/examples/cafe-portrait/README.en.md)
 
-## Video example · Seamless looping avatar
+## Video examples · Two takes from the same portrait
 
-**From the maintainer.** Two free Muse accounts with generation access have covered my frequent image and video work. I ran the same image prompts through ChatGPT, Google and Muse across several rounds and usually kept the Muse result. In some sessions my Google Pro allowance ran out after a few rounds, while a batch of Muse images barely moved my weekly usage. I saw no visible watermark on the files I kept. The avatar below took one video generation; for clips that need another pass, I keep the original and ask for specific edits. You can check your own allowance in Settings.
+Start with a still image. In a new DSH message, attach [the copy of portrait 05 used for both takes](docs/examples/cafe-portrait/input-05.webp), ask Muse to **generate a video**, and paste either prompt below. Each take started from that photo. Both MP4s run for 5 seconds at 832 × 1104 and 24 fps.
 
-<a href="https://github.com/sizhe03/dsh-muse-media/blob/main/docs/examples/crystal-waveform-avatar.mp4"><img src="docs/examples/crystal-waveform-avatar.jpg" width="256" alt="Audio waveforms inside three cyan crystal slabs. Select to watch the four-second looping avatar."></a>
+| Take 1 · The camera moves closer | Take 2 · A steadier frame |
+| --- | --- |
+| [![At three seconds, the subject and her phone fill the frame](docs/examples/cafe-portrait/05-gaze.jpg)](https://github.com/sizhe03/dsh-muse-media/blob/main/docs/examples/cafe-portrait/05-gaze.mp4) | [![At three seconds, more of the dress, street and café door remain visible](docs/examples/cafe-portrait/05-camera.jpg)](https://github.com/sizhe03/dsh-muse-media/blob/main/docs/examples/cafe-portrait/05-camera.mp4) |
+| She looks down at her phone. The camera moves in despite the request to preserve the framing. [Play the MP4](https://github.com/sizhe03/dsh-muse-media/blob/main/docs/examples/cafe-portrait/05-gaze.mp4) · [Full prompt in Chinese](docs/examples/cafe-portrait/05-gaze.txt) | The second prompt puts the fixed camera first. As she looks down, more of the door lettering and street stay in view. [Play the MP4](https://github.com/sizhe03/dsh-muse-media/blob/main/docs/examples/cafe-portrait/05-camera.mp4) · [Full prompt in Chinese](docs/examples/cafe-portrait/05-camera.txt) |
 
-The finished avatar is a looping MP4 video. Make it in two turns in DSH:
+Both previews show the frame at 3 seconds.
 
-1. **First turn · Generate an image.** Ask DSH to “use Muse to generate a still image for the first frame,” then paste the image prompt. Choose the still you want to animate. [Original image prompt (Chinese)](docs/examples/crystal-waveform-avatar-image-prompt-zh.txt) · [Selected 1600 × 1600 still](docs/examples/crystal-waveform-avatar-first-frame.webp)
-2. **Second turn · Generate a video.** Attach the selected still to your next DSH message. Ask DSH to “use Muse to generate a looping video starting from this image,” then paste the video prompt. The camera and crystals stay still while a silver-blue pulse traces the waveforms from back to front. This video took one generation. [Original video prompt (Chinese)](docs/examples/crystal-waveform-avatar-video-prompt-zh.txt)
-
-[Watch the original MP4 (4 s · 1080 × 1080 · 24 fps · silent)](https://github.com/sizhe03/dsh-muse-media/blob/main/docs/examples/crystal-waveform-avatar.mp4) · [English prompt submitted for the video task](docs/examples/crystal-waveform-avatar-prompt.txt)
+**From the maintainer.** Two free Muse accounts with generation access have covered my frequent image and video work. I ran the same image prompts through ChatGPT, Google and Muse across several rounds and usually kept the Muse result. In some sessions my Google Pro allowance ran out after a few rounds, while a batch of Muse images barely moved my weekly usage. I saw no visible watermark on the files I kept. You can check your own allowance in Settings.
 
 ## Install and sign in
 
@@ -37,7 +37,7 @@ The finished avatar is a looping MP4 video. Make it in two turns in DSH:
 2. Go to **Settings → Muse**, select **Add account**, then **Open sign-in window** on the account row. Sign in to Muse in that browser window.
 3. Return to Settings and wait for the account to show **Ready**. If the status hasn’t updated, select **Verify sign-in**.
 
-Once installed, ask DSH to generate an image with Muse and paste the prompt for portrait 10. To try video, attach the still from the looping avatar example and send its video prompt. Each generation uses the selected Muse account’s allowance and runs through your installed Chrome, Chromium or Edge.
+Once installed, ask DSH to generate an image with Muse and paste the prompt for portrait 10. To try video, attach portrait 05 and send either video prompt above. Each generation uses the selected Muse account’s allowance and runs through your installed Chrome, Chromium or Edge.
 
 See the [manifest](package.json) for compatible DSH and Node versions. Market installs receive updates through DSH. For local development, the package is also available on [npm](https://www.npmjs.com/package/dsh-muse-media):
 

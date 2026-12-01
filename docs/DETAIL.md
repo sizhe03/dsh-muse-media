@@ -12,6 +12,13 @@
 
 ---
 
+## 从 05 号人像生成视频
+
+在 DSH 里附上[两次实际上传的 05 首帧](examples/cafe-portrait/input-05.webp)，请 Muse 生成视频，再贴对应的提示词。两条原片都是 5 秒、832 × 1104、24 帧/秒。
+
+- **第一版**里，人物低头看手机时镜头明显推近。[播放原片](https://github.com/sizhe03/dsh-muse-media/blob/main/docs/examples/cafe-portrait/05-gaze.mp4) · [完整提示词](examples/cafe-portrait/05-gaze.txt)
+- **第二版**把固定机位放在提示词第一行，保留了更多门框和街景。[播放原片](https://github.com/sizhe03/dsh-muse-media/blob/main/docs/examples/cafe-portrait/05-camera.mp4) · [完整提示词](examples/cafe-portrait/05-camera.txt)
+
 ## 它解决什么
 
 Muse 网页能用，但在 DSH 里干活的 AI 用不了它——没有 API，额度绑在账号上，登录态在浏览器里。
@@ -53,7 +60,7 @@ Muse 网页能用，但在 DSH 里干活的 AI 用不了它——没有 API，�
 
 ## 额度看得见
 
-维护者用两个可正常生成的免费账号做图和视频，额度够日常高频创作。多轮用同一提示词对比 ChatGPT、Google 和 Muse，最终大多选了 Muse 的图，保存的作品里没有看到可见水印。视频效果可以直接看这段一次生成的[四秒循环头像原片](https://github.com/sizhe03/dsh-muse-media/blob/main/docs/examples/crystal-waveform-avatar.mp4)。
+维护者用两个可正常生成的免费账号做图和视频，额度够日常高频创作。多轮用同一提示词对比 ChatGPT、Google 和 Muse，最终大多选了 Muse 的图，保存的作品里没有看到可见水印。
 
 输入框旁显示 `Muse · 周额度已用 25% · acc-01`。
 

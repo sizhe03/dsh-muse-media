@@ -17,3 +17,12 @@ To start from scratch, ask DSH to generate an image with Muse and paste the prom
 ### Recreate the intermediate frames
 
 Between 05 and 03, the creator uploaded [this copy of 05](input-05.webp) and sent [prompt 04](04.txt) to bring a child into the café doorway. That frame became the reference for 03. Between 03 and 01, [prompt 02](02.txt) continued in the same chat as 03 to remove the child, settle the subject against the glass and add pale flats. The table links to the copies of both intermediate frames that were uploaded.
+
+### Animate portrait 05
+
+Attach [the shared starting image](input-05.webp) in a new message and ask Muse to generate a video. Each prompt produced its own five-second clip.
+
+| Take | Original video | Submitted prompt |
+| --- | --- | --- |
+| Looking down at the phone, with a noticeable push-in | [Play MP4](05-gaze.mp4) | [Chinese prompt](05-gaze.txt) |
+| Fixed camera prioritized, with more of the doorway visible | [Play MP4](05-camera.mp4) | [Chinese prompt](05-camera.txt) |

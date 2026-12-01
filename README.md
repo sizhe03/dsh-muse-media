@@ -15,18 +15,18 @@
 
 **咖啡馆门前的蓝调时刻 · 作品 05。** 这是在 06 的原对话里改出的一张图：午后变成傍晚，店内亮起暖灯，手里的纸杯换成亮屏手机。[对照五张作品、完整提示词和实传参考图](docs/examples/cafe-portrait/README.md)
 
-## 视频示例 · 无缝循环动态头像
+## 视频示例 · 同一张人像，两种镜头效果
 
-**维护者的使用体验。** 我用两个可正常生成的免费 Muse 账号，已经够我频繁做图和视频。有几轮用同一条提示词分别让 ChatGPT、Google 和 Muse 出图，我最后大多选了 Muse。我的 Google Pro 额度有时几轮就见底，Muse 出完一批图，周用量只涨了一点。我保存的成品里没看到可见水印。下面这段声纹头像视频也是一次成片；需要进一步打磨的作品，可以留着原片接着改。每个账号的实际余量可在设置里查看。
+先生成静态图片。下一条 DSH 消息附上 [05 实际用作首帧的图片](docs/examples/cafe-portrait/input-05.webp)，说「用 Muse 以这张图为首帧**生成视频**」，再贴下表中任一条提示词。两次都从这张照片开始，各自生成一条 5 秒 MP4，原片均为 832 × 1104、24 帧/秒。
 
-<a href="https://github.com/sizhe03/dsh-muse-media/blob/main/docs/examples/crystal-waveform-avatar.mp4"><img src="docs/examples/crystal-waveform-avatar.jpg" width="256" alt="三层青色水晶中的音频波形，点击观看 4 秒循环头像"></a>
+| 第一版 · 镜头推近 | 第二版 · 保留更多原构图 |
+| --- | --- |
+| [![第 3 秒，镜头已推近，人物和手机占据大部分画面](docs/examples/cafe-portrait/05-gaze.jpg)](https://github.com/sizhe03/dsh-muse-media/blob/main/docs/examples/cafe-portrait/05-gaze.mp4) | [![第 3 秒，仍能看到裙摆、街道和咖啡馆玻璃门](docs/examples/cafe-portrait/05-camera.jpg)](https://github.com/sizhe03/dsh-muse-media/blob/main/docs/examples/cafe-portrait/05-camera.mp4) |
+| 提示词要求保留视野。成片里她低头看手机时，镜头明显推近了。[播放原片](https://github.com/sizhe03/dsh-muse-media/blob/main/docs/examples/cafe-portrait/05-gaze.mp4) · [完整提示词](docs/examples/cafe-portrait/05-gaze.txt) | 这次把「摄影机绝对锁定」放在提示词第一行。同样是低头看手机，门上的手写字和身后的街景保留得更多。[播放原片](https://github.com/sizhe03/dsh-muse-media/blob/main/docs/examples/cafe-portrait/05-camera.mp4) · [完整提示词](docs/examples/cafe-portrait/05-camera.txt) |
 
-这个动态头像是一段可循环播放的 MP4 视频。你可以在 DSH 里分两轮制作：
+两张预览均截自原片第 3 秒。
 
-1. **第一轮 · 生图。** 在 DSH 里说「用 Muse 生成一张静态首帧图」，接着粘贴第一轮提示词。先选好构图清楚的那张图，留给下一轮当首帧。[复制生图提示词](docs/examples/crystal-waveform-avatar-image-prompt-zh.txt) · [查看本例选用的 1600 × 1600 首帧图](docs/examples/crystal-waveform-avatar-first-frame.webp)
-2. **第二轮 · 生视频。** 在下一条 DSH 消息里附上选好的首帧，说「用 Muse 以这张图为首帧生成循环视频」，接着粘贴第二轮提示词。镜头和晶体保持静止，银青色的光沿声纹由远及近扫过，再回到起点。这段视频一次生成成功。[复制生视频提示词](docs/examples/crystal-waveform-avatar-video-prompt-zh.txt)
-
-[观看 MP4 原片（4 秒 · 1080 × 1080 · 24 fps · 无声）](https://github.com/sizhe03/dsh-muse-media/blob/main/docs/examples/crystal-waveform-avatar.mp4) · [查看视频任务实际提交的英文提示词](docs/examples/crystal-waveform-avatar-prompt.txt)
+**维护者的使用体验。** 我用两个可正常生成的免费 Muse 账号，已经够我频繁做图和视频。有几轮用同一条提示词分别让 ChatGPT、Google 和 Muse 出图，我最后大多选了 Muse。我的 Google Pro 额度有时几轮就见底，Muse 出完一批图，周用量只涨了一点。我保存的成品里没看到可见水印。每个账号的实际余量可在设置里查看。
 
 ## 安装与登录
 
@@ -37,7 +37,7 @@
 2. 打开 **设置 → Muse**，点 **新增账号**，再在账号行点 **打开登录窗口**。在弹出的浏览器里登录自己的 Muse 账号。
 3. 回到设置页，等账号显示 **可用**。如果状态还没更新，点 **验证登录**。
 
-装好后，在对话里说「用 Muse 生图」，粘贴上面 10 号街拍的提示词即可。想试视频，可以上传声纹头像示例的静态首帧，再发送对应的视频提示词。每次生成使用所选 Muse 账号的额度，插件会调用本机安装的 Chrome、Chromium 或 Edge。
+装好后，在对话里说「用 Muse 生图」，粘贴上面 10 号街拍的提示词即可。想试视频，可以上传 05 的首帧，再发送上面任一条视频提示词。每次生成使用所选 Muse 账号的额度，插件会调用本机安装的 Chrome、Chromium 或 Edge。
 
 适用版本见 [插件清单](package.json)。通过市场安装后，可在 DSH 中接收更新。本地开发也可以通过 [npm](https://www.npmjs.com/package/dsh-muse-media) 安装：
 
