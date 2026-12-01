@@ -14,14 +14,33 @@
 | --- | --- |
 | 图片比预期小 | 去「设置 → Muse → 生成记录」，找到本次任务，点「打开文件所在位置」。在 Windows 文件属性的「详细信息」里查看实际宽高。若显示「仅预览」，打开该条记录的 Muse 原对话，检查可下载的原图。旧版曾保存过 498 × 498 的小图。 |
 | 下载的文件和发送给别人的文件看起来不同 | 插件将取回的媒体字节直接写盘。用 PowerShell 对两个文件分别执行 `Get-FileHash -Algorithm SHA256 -LiteralPath '文件路径'`。相同的哈希说明两份文件内容一致。原图和预览的判断还要看实际像素。 |
+| 成片画幅和对话里说的不一样 | **以文件实测为准，不以 Muse 对话文本为准。** Muse 回复里写的比例可能和实际导出的不符——实测出现过对话写 16:9、文件是 960 × 960（1:1）的情况。用下面的命令读容器里的真实宽高和时长，不必安装任何工具。 |
 | 发送后显示「结果未知」 | 先到该账号的 Muse 原对话查看作品是否已经生成。再次提交是一次新的生成，可能再次消耗额度。 |
 | Muse 提示内容不符合政策 | 查看插件附带的 Muse 原话，按具体原因调整描述。若显示超时，错误里的页面末尾文字有助于判断 Muse 当时返回了什么。 |
 | 额度耗尽或限流 | 查看该账号的额度读数和上游给出的重置或重试时间。任务遇到这两类限制会停止。 |
 | 页面打不开或登录失效 | 在该账号的浏览器窗口打开 muse.ai，确认网页可达并重新验证登录。插件用本机的 Chrome、Chromium 或 Edge，为每个账号单独保存浏览器配置。 |
 | 旁聊规则显示「待确认」 | 展开账号查看时间和回执，点「重新读取回执」。连通测试会向 Muse 发送测试消息，设置和移除规则会在主聊天发送请求，重读回执仅查看已有回复。 |
 
-### 视频提示地区不可用
+### 读成片的真实宽高和时长
 
+**最简单的方法：在文件上右键 → 属性 → 详细信息。** 视频会显示「帧宽度」「帧高度」「长度」「帧速率」。宽度等于高度即 1:1；宽高比接近 1.778 才是 16:9。
+
+想批量或脚本读取，用这段 PowerShell（读 Windows 系统自带的媒体属性，不需要装 ffmpeg）：
+
+```powershell
+$f = 'C:\Users\你\.dsh\muse-media\media\你的文件.mp4'
+$sh = New-Object -ComObject Shell.Application
+$dir = $sh.Namespace((Split-Path $f))
+$item = $dir.ParseName((Split-Path $f -Leaf))
+"宽:  " + $dir.GetDetailsOf($item, 316)
+"高:  " + $dir.GetDetailsOf($item, 314)
+"时长: " + $dir.GetDetailsOf($item, 27)
+"帧率: " + $dir.GetDetailsOf($item, 315)
+```
+
+**对话里出现的比例文字不能作为成片规格的依据。** 实测过一次：Muse 回复写 16:9，文件实际是 960 × 960（1:1）。以文件实测为准。
+
+### 视频提示地区不可用
 日本、新加坡都有 Meta 发布的 Muse 上线公告。公告说明当地可以使用 Muse，具体账号的视频权限仍要在网页上单独确认。[日本上线公告](https://about.fb.com/ja/news/2026/10/muse-personal-ai-agent-launches-in-japan/) · [新加坡上线公告](https://about.fb.com/news/2026/10/muse-is-now-available-in-singapore-the-worlds-first-personal-ai-agent-built-for-everyone/)
 
 维护者记录过来自美国、加拿大、日本、新加坡的成功案例。在七个账号、两个月的观察中，一个账号在观察期结束时仍无法生成视频，同一账号的图片生成正常。该账号换 IP 后仍受限。注册邮箱、WebRTC 和 DNS 是当时排查的线索，单凭这些信息无法判定其他账号是否可用，也无法推断限制会持续多久。请记录 Muse 给该账号的原话。
@@ -40,11 +59,31 @@
 | --- | --- |
 | An image is smaller than expected | Find this specific task under Settings → Muse → History and select **Show in folder**. On Windows, check the pixel dimensions under Properties → Details. If the record says **Preview only**, open its Muse conversation and look for a full-size download. Some older versions saved 498 × 498 previews. |
 | Two copies look different | The plugin saves the bytes it retrieves. Run `Get-FileHash -Algorithm SHA256 -LiteralPath 'file path'` on each copy in PowerShell. Matching hashes establish that the bytes match. Check the dimensions to distinguish a preview from a full-size image. |
+| The video's shape differs from what the chat says | **Trust the file, not the chat text.** The ratio in Muse's reply may not match what it exported — one run said 16:9 while the file was 960 × 960 (1:1). Check the file itself. |
 | The outcome is unknown after sending | Check the conversation on the original Muse account for a result before submitting again. Another generation can spend more allowance. |
 | Muse declined the content | Read Muse’s quoted reply and revise the prompt accordingly. A timeout may include the last text from the page, which can help identify the upstream response. |
 | The account is out of allowance or rate-limited | Check the account reading and any reset or retry time supplied by Muse. Either limit stops the task. |
 | Muse is unreachable or the sign-in expired | Open muse.ai in that account’s browser window, check connectivity, then verify sign-in. The plugin uses the local Chrome, Chromium or Edge installation and a separate browser profile per account. |
 | A side-chat rule is unconfirmed | Expand the account, review the timestamp and select **Check chat receipt**. The connectivity test sends a test message. Setting or removing a rule sends a request in the main chat. Checking its receipt only reads existing replies. |
+
+### Reading a video's real dimensions and duration
+
+**Easiest: right-click the file → Properties → Details.** Windows shows Frame width, Frame height, Length and Frame rate. Width equal to height means 1:1; a ratio near 1.778 is 16:9.
+
+To read it from a script, use this — it reads Windows' own media properties and needs no ffmpeg:
+
+```powershell
+$f = 'C:\Users\you\.dsh\muse-media\media\your-file.mp4'
+$sh = New-Object -ComObject Shell.Application
+$dir = $sh.Namespace((Split-Path $f))
+$item = $dir.ParseName((Split-Path $f -Leaf))
+"width:    " + $dir.GetDetailsOf($item, 316)
+"height:   " + $dir.GetDetailsOf($item, 314)
+"duration: " + $dir.GetDetailsOf($item, 27)
+"fps:      " + $dir.GetDetailsOf($item, 315)
+```
+
+**A ratio mentioned in the chat is not evidence of the output's shape.** One run reported 16:9 while the file was 960 × 960 (1:1). Go by the file.
 
 ### Muse reports video is unavailable in this region
 
