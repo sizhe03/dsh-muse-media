@@ -57,26 +57,22 @@ window.__ModuleLoader__.load({
       return h(
         "svg",
         {
-          viewBox: "0 0 32 32",
+          viewBox: "0 0 24 24",
           width: size,
           height: size,
-          fill: "currentColor",
+          fill: "none",
           "aria-hidden": "true",
           focusable: "false",
           style: { display: "block" },
         },
         h("path", {
-          d: "M7.2 11.9c-.8 1.8-.5 3.2-1 4.6-.4 1.1-1.6 2-3 3-.6.5-.4 1.2.3 1.4l2.5.7c.2 3.2 1.4 5.4 4.8 5.4 3.4 0 7.7-2.7 9.5-6.1",
-          fill: "none", stroke: "currentColor", strokeWidth: 1.9, strokeLinecap: "round", strokeLinejoin: "round",
+          d: "M3 14.4C3 8.9 6.8 4 12 4c4.5 0 7.4 3.3 8 7.8.3 2 .7 3.4 1.5 4.5.4.6.1 1.3-.6 1.5-1.2.3-2.4.1-3.5-.4-1.5 1.6-3.7 2.5-6.4 2.5-4.7 0-8-1.9-8-5.5Z",
+          stroke: "currentColor",
+          strokeWidth: 1.8,
+          strokeLinejoin: "round",
         }),
-        h("path", {
-          fillRule: "evenodd",
-          d: "M4.5 14C4.7 7.6 9.8 2.9 16.2 2.9c7.4 0 11.8 5.2 11.8 12.4 0 4.6.3 6.8 1.5 9.1-2.2.2-3.6-.2-5-1.1-1.2 2.7-4 4.6-7.8 5.3 1-2.1 1.2-4.3.7-6.2-.9-3.2-2.2-5.6-2.7-10.1-.8 1.3-1.8 2.3-3.3 3 .4-1.4.5-2.7.4-3.9-1.9 1.5-4.2 2.5-7.3 2.6Z " +
-            "M22 7.7c.4 1.9 1.2 2.7 3 3.1-1.8.4-2.6 1.2-3 3.1-.4-1.9-1.2-2.7-3-3.1 1.8-.4 2.6-1.2 3-3.1Z",
-        }),
-        h("path", { d: "M7.9 16.3q1.5 1.7 3.4.2", fill: "none", stroke: "currentColor",
-          strokeWidth: 1.75, strokeLinecap: "round" }),
-        h("ellipse", { cx: 11.1, cy: 20.1, rx: 1.85, ry: 1.05, fill: "#d78791" }),
+        h("circle", { cx: 8.1, cy: 12.7, r: 1.2, fill: "currentColor" }),
+        h("circle", { cx: 13.4, cy: 12.1, r: 1.2, fill: "currentColor" }),
       );
     }
 
