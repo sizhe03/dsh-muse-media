@@ -9,16 +9,11 @@ Generate images and videos in a DSH conversation with your own Muse account. Ask
 
 [中文](README.md) · [Install and sign in](#install-and-sign-in) · [Release notes](https://github.com/sizhe03/dsh-muse-media/releases/latest) · [Report an issue](https://github.com/sizhe03/dsh-muse-media/issues/new/choose)
 
-**Using the plugin in mainland China? Try Muse on the web before installing.** Open [muse.ai](https://muse.ai/) on the same computer, sign in, and try the feature you need. Test video separately: an account that can chat or generate images may still receive a region restriction for video.
+**In mainland China? Before installing, sign in to [Muse](https://muse.ai/) and try the feature you need. Image and video access can differ.**
 
-- **Blank sign-in window?** Open the same address in your usual Chrome or Edge browser. If both are blank, check whether your network can reach Muse. If the site works there and only the plugin window stays blank, follow the plugin troubleshooting steps.
-- **Muse says the feature is unavailable in your region?** Use it in a region where Muse offers it, with an eligible account. If only video is restricted, you can still use image generation if it works on the web. For video, wait for access or use a service available locally. [Troubleshooting and observed results](docs/TROUBLESHOOTING.md#english) · [Muse Help Centre](https://www.meta.com/en-gb/help/superintelligence/1303670544995562/)
+<p align="center"><a href="docs/examples/cafe-portrait/05.webp"><img src="docs/examples/cafe-portrait/05.webp" width="540" alt="A woman looking back at a café door at blue hour, a lit phone in her hands"></a></p>
 
-## Image example · Café portraits from afternoon to blue hour
-
-![Five Muse portraits at a café door, from an afternoon glance back to a blue-hour profile in black Mary Janes](docs/muse-cover.png)
-
-Image 10 started with a text prompt. Two edits in the same Muse chat changed the lettering on the glass (06), then shifted the street into blue hour (05). The last two selections used uploaded references. Image 03 used 04 to turn the subject to the left. Image 01 used 02 to swap pale flats for black Mary Janes. [Open the five originals, exact prompts and uploaded references](docs/examples/cafe-portrait/README.en.md)
+**Blue hour at the café · Portrait 05.** One edit in the original Muse chat turned afternoon into dusk, lit the café windows and swapped the coffee cup for a glowing phone. [Compare all five portraits and see the prompts and references](docs/examples/cafe-portrait/README.en.md)
 
 ## Video example · Seamless looping avatar
 
@@ -34,6 +29,9 @@ The finished avatar is a looping MP4 video. Make it in two turns in DSH:
 [Watch the original MP4 (4 s · 1080 × 1080 · 24 fps · silent)](https://github.com/sizhe03/dsh-muse-media/blob/main/docs/examples/crystal-waveform-avatar.mp4) · [English prompt submitted for the video task](docs/examples/crystal-waveform-avatar-prompt.txt)
 
 ## Install and sign in
+
+- **Blank sign-in window?** Open the same address in your usual Chrome or Edge browser. If both are blank, check whether your network can reach Muse. If the site works there and only the plugin window stays blank, follow the plugin troubleshooting steps.
+- **Muse says the feature is unavailable in your region?** Use it in a region where Muse offers it, with an eligible account. If only video is restricted, you can still use image generation if it works on the web. For video, wait for access or use a service available locally. [Troubleshooting and observed results](docs/TROUBLESHOOTING.md#english) · [Muse Help Centre](https://www.meta.com/en-gb/help/superintelligence/1303670544995562/)
 
 1. Search for **Muse media** in the DSH plugin market and install it.
 2. Go to **Settings → Muse**, select **Add account**, then **Open sign-in window** on the account row. Sign in to Muse in that browser window.

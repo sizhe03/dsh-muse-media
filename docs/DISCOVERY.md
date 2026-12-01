@@ -77,4 +77,4 @@ npm 自己的搜索靠这几个字段：
 | [npm](https://www.npmjs.com/package/dsh-muse-media) | 已发布的安装包、版本历史和随包 README |
 | [反馈入口](https://github.com/sizhe03/dsh-muse-media/issues/new/choose) | 附版本和复现步骤提交问题 |
 
-修改仓库文档和在线市场索引后，访客可以直接看到更新。npm 页面和已安装插件中的介绍随包发布。更换 GitHub 分享图时，在仓库设置的「社交预览」中上传[公开封面](muse-cover.png)。
+修改仓库文档和在线市场索引后，访客可以直接看到更新。npm 页面和已安装插件中的介绍随包发布。更换 GitHub 分享图时，在仓库设置的「社交预览」中上传[05 号人像的横版分享图](muse-cover.jpg)。

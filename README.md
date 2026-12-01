@@ -9,16 +9,11 @@
 
 [English](README.en.md) · [安装与登录](#安装与登录) · [版本说明](https://github.com/sizhe03/dsh-muse-media/releases/latest) · [报告问题](https://github.com/sizhe03/dsh-muse-media/issues/new/choose)
 
-**中国大陆用户，安装前请先试 Muse 网页。** 在准备使用插件的电脑上打开 [muse.ai](https://muse.ai/)，登录自己的账号，手动试一次你要用的功能。要做视频，请直接试视频；能聊天或出图的账号，也可能收到视频地区限制。
+**中国大陆用户请在安装前登录 [Muse 网页](https://muse.ai/)，试一次要用的功能。生图和视频的地区权限可能不同。**
 
-- **窗口打开却一直空白？** 在同一台电脑的普通 Chrome 或 Edge 里打开同一网址。两边都打不开，先检查网络能否访问 Muse；普通浏览器能用，只有插件窗口空白，再按插件故障排查。
-- **Muse 明确提示地区不可用？** 该功能需要在 Muse 已开放的地区、用有相应权限的账号使用。如果当前只有视频受限，可以继续用网页实测可用的生图功能；视频等 Muse 开放，或先用当地可用的视频工具。插件沿用网页权限。[地区排查与实测记录](docs/TROUBLESHOOTING.md#中文) · [Muse 官方帮助](https://www.meta.com/en-gb/help/superintelligence/1303670544995562/)
+<p align="center"><a href="docs/examples/cafe-portrait/05.webp"><img src="docs/examples/cafe-portrait/05.webp" width="540" alt="蓝调时刻，女孩手持亮屏手机回望镜头，身后是亮着暖灯的咖啡馆"></a></p>
 
-## 图片示例 · 咖啡馆门前，从午后到蓝调
-
-![五张 Muse 生成的街拍人像，依次是午后回眸、白杯与手写字、蓝调时刻、门边侧影和黑色细带鞋](docs/muse-cover.png)
-
-先用文字生成午后的街拍 10，再在原对话里把玻璃门的涂鸦换成白色手写字（06），把街道从午后改到亮灯的傍晚（05）。后两张用参考图生成：03 上传 04 来调整侧身方向，01 上传 02，把浅色平底鞋换成黑色细带鞋。[查看五张原图、完整提示词和实际上传的参考图](docs/examples/cafe-portrait/README.md)
+**咖啡馆门前的蓝调时刻 · 作品 05。** 这是在 06 的原对话里改出的一张图：午后变成傍晚，店内亮起暖灯，手里的纸杯换成亮屏手机。[对照五张作品、完整提示词和实传参考图](docs/examples/cafe-portrait/README.md)
 
 ## 视频示例 · 无缝循环动态头像
 
@@ -34,6 +29,9 @@
 [观看 MP4 原片（4 秒 · 1080 × 1080 · 24 fps · 无声）](https://github.com/sizhe03/dsh-muse-media/blob/main/docs/examples/crystal-waveform-avatar.mp4) · [查看视频任务实际提交的英文提示词](docs/examples/crystal-waveform-avatar-prompt.txt)
 
 ## 安装与登录
+
+- **窗口打开却一直空白？** 在同一台电脑的普通 Chrome 或 Edge 里打开同一网址。两边都打不开，先检查网络能否访问 Muse；普通浏览器能用，只有插件窗口空白，再按插件故障排查。
+- **Muse 明确提示地区不可用？** 该功能需要在 Muse 已开放的地区、用有相应权限的账号使用。如果当前只有视频受限，可以继续用网页实测可用的生图功能；视频等 Muse 开放，或先用当地可用的视频工具。插件沿用网页权限。[地区排查与实测记录](docs/TROUBLESHOOTING.md#中文) · [Muse 官方帮助](https://www.meta.com/en-gb/help/superintelligence/1303670544995562/)
 
 1. 在 DSH 插件市场搜索 **Muse 媒体** 并安装。
 2. 打开 **设置 → Muse**，点 **新增账号**，再在账号行点 **打开登录窗口**。在弹出的浏览器里登录自己的 Muse 账号。

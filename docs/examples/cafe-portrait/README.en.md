@@ -2,7 +2,7 @@
 
 [中文](README.md) · [Back to Muse Media](../../../README.en.md)
 
-![Five selected portraits, numbered 10, 06, 05, 03 and 01 from left to right](../../muse-cover.png)
+![Five selected portraits, numbered 10, 06, 05, 03 and 01 from left to right](series.png)
 
 To start from scratch, ask DSH to generate an image with Muse and paste the prompt for 10. To try a single edit, start at 01 with its reference image attached. The prompt files contain the Chinese text submitted to Muse, including the aspect ratio.
 
