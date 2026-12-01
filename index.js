@@ -694,12 +694,22 @@ class MuseRuntime {
         if (!review && (!task.messageId || !museThreadUrl(task.threadUrl))) {
           throw new Error("没有可核对的本轮消息编号，请在原对话核对后关联文件。");
         }
+        let expectedId = task.messageId;
         media = await this.runExclusive(review ? "打开原对话" : "找回成品", async () => {
           if (!this.#accounts.get(task.accountId)) throw new Error("原账号已移除，可关联已下载的文件。");
-          return visitTaskThread(this.#browser, task, url, { review, visible: !this.settings().headlessAfterLogin, log: this.#log });
+          return visitTaskThread(this.#browser, task, url, {
+            review, visible: !this.settings().headlessAfterLogin, log: this.#log,
+            parent: task.parentTaskId && this.#tasks.get(task.parentTaskId),
+            onRound: round => {
+              if (round.threadUrl === url && round.turn === task.turn && round.messageId) {
+                this.#tasks.update(taskId, round);
+                expectedId = round.messageId;
+              }
+            },
+          });
         }, { accountId: task.accountId });
         if (review) return { ok: true };
-        if (media.messageId !== task.messageId || media.threadUrl !== url || media.kind !== task.kind) {
+        if (media.messageId !== expectedId || media.threadUrl !== url || media.kind !== task.kind) {
           throw new Error("无法确认成品属于这条消息。");
         }
         if (media.previewOnly) throw new Error("目前只能读到预览图。记录仍待处理，可稍后找回原图。");

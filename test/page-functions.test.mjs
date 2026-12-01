@@ -276,6 +276,35 @@ test("a virtualized conversation keeps turn 3's image when turn 4 arrives", asyn
   assert.equal(result.turn, 3);
 });
 
+test("a revision whose echoed ID changes must still match its parent, position and full prompt", async t => {
+  if (!handle) return t.skip("no Chrome on this machine");
+  await run('<main><section data-message-item data-message-role="user" data-message-id="parent">original</section>' +
+    '<section data-message-item data-message-role="user" data-message-id="saved">change pose</section>' +
+    '<section data-message-item data-message-role="assistant"><div data-testid="hatch-chat-attachment-presentation-image">' +
+    '<img></div></section></main>', pageSnapshot);
+  await handle.js('const c=document.createElement("canvas"); c.width=c.height=800; document.images[0].src=c.toDataURL(); document.images[0].decode()');
+  const page = new MusePage(handle);
+  const url = "https://muse.ai/thread/continued";
+  const read = page.snapshot.bind(page);
+  t.mock.method(page, "snapshot", async d => ({ ...await read(d), href: url }));
+  const revision = { threadUrl: url, messageId: "parent", turn: 1 };
+  const savedRound = { threadUrl: url, messageId: "temporary", turn: 2 };
+  const baseline = { href: url, users: [{ index: 0, id: "parent" }], agents: [], attachments: [] };
+  const wait = (overrides, budget) => page.waitMedia(baseline, {
+    kind: "image", revision, savedRound, expectedPrompt: "change pose", deadline: Date.now() + budget, ...overrides,
+  });
+  let newRound;
+  const result = await wait({ onRound: round => { newRound = round; } }, 4500);
+  assert.deepEqual(newRound, { ...savedRound, messageId: "saved" });
+  assert.equal(result.messageId, "saved");
+  assert.equal(result.width, 800);
+  for (const overrides of [{ expectedPrompt: "change" }, { revision: { ...revision, messageId: "another-parent" } }]) {
+    await assert.rejects(wait(overrides, 250), { code: "MEDIA_TIMEOUT" });
+  }
+  await handle.js('document.querySelector("main").append(document.querySelector("[data-message-id=saved]").cloneNode(true)); document.querySelector("main").lastChild.dataset.messageId="later"');
+  await assert.rejects(wait({}, 250), { code: "MEDIA_TIMEOUT" });
+});
+
 test("DSH returns the scoped Muse error card even when a preceding bubble still says generating", async t => {
   if (!handle) return t.skip("no Chrome on this machine");
   const baseline = await run("<body><main></main></body>", pageSnapshot);

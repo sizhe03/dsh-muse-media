@@ -671,6 +671,27 @@ test("restart exposes interrupted work and manual linking accepts only the selec
   assert.equal(f.state.sends, 0);
 });
 
+test("recovery persists the verified replacement ID for subsequent revisions", async t => {
+  const threadUrl = "https://muse.ai/thread/recovery";
+  const parent = { id: "parent", state: "delivered", kind: "image", accountId: "acc-01", threadUrl, turn: 1, messageId: "parent-msg" };
+  const task = { ...parent, id: "pending", parentTaskId: parent.id, state: "unknown", turn: 2, prompt: "edit", messageId: "temporary" };
+  const f = fixture(t, {}, undefined, [task, parent]);
+  f.page("openThread", async () => {});
+  f.page("waitMedia", async (_, { savedRound, revision, expectedPrompt, onRound }) => {
+    assert.equal(savedRound.messageId, "temporary");
+    assert.equal(revision.messageId, parent.messageId);
+    assert.equal(expectedPrompt, task.prompt);
+    const round = { threadUrl, turn: 2, messageId: "saved" };
+    onRound(round);
+    return { ...image, ...round };
+  });
+  assert.equal((await f.picker("", "recover-task", { taskId: task.id })).ok, true);
+  const recovered = f.tasks().find(row => row.id === task.id);
+  assert.equal(recovered.state, "delivered");
+  assert.equal(recovered.messageId, "saved");
+  assert.equal(f.state.sends, 0);
+});
+
 test("a preview or a different message cannot resolve an unknown task", async t => {
   const anchor = { threadUrl: "https://muse.ai/thread/known", messageId: "own", turn: 1 };
   const f = fixture(t, {}, undefined, [{ id: "pending", kind: "image", accountId: "acc-01",
