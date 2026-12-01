@@ -60,15 +60,19 @@ window.__ModuleLoader__.load({
           viewBox: "0 0 24 24",
           width: size,
           height: size,
-          fill: "currentColor",
+          fill: "none",
           "aria-hidden": "true",
           focusable: "false",
           style: { display: "block" },
         },
-        // A single folded M with an open centre, also legible in the 16px sidebar.
         h("path", {
-          d: "M2 19 5.1 6.4C5.3 5.6 5.9 5 6.8 5h1.6l3.9 7.7 5.6-7.1c.3-.4.8-.6 1.3-.6H22l-3.5 14h-3.6l2.1-8.3-4.3 5.5c-.5.6-1.5.5-1.9-.2l-3.1-6.1L5.5 19Z",
+          d: "M3 14.4C3 8.9 6.8 4 12 4c4.5 0 7.4 3.3 8 7.8.3 2 .7 3.4 1.5 4.5.4.6.1 1.3-.6 1.5-1.2.3-2.4.1-3.5-.4-1.5 1.6-3.7 2.5-6.4 2.5-4.7 0-8-1.9-8-5.5Z",
+          stroke: "currentColor",
+          strokeWidth: 1.8,
+          strokeLinejoin: "round",
         }),
+        h("circle", { cx: 8.1, cy: 12.7, r: 1.2, fill: "currentColor" }),
+        h("circle", { cx: 13.4, cy: 12.1, r: 1.2, fill: "currentColor" }),
       );
     }
 
