@@ -518,9 +518,13 @@ test("unavailable references and failed verification stop before sending and rec
   const context = callContext({ role: "user", content: [{ type: "image", attachment: ref }] });
   await assert.rejects(draw(callContext(human(ref.attachmentId))), /当前对话中找不到/);
   for (const [code, reason] of [["ATTACHMENT_NOT_FOUND", /附件库中已不存在/], ["ATTACHMENT_CORRUPT", /未通过 DSH 的内容或元数据校验/]]) {
+    const previousIds = new Set(f.tasks().map(task => task.id));
     f.attachments.readImage = async () => { throw Object.assign(new Error(), { code }); };
     await assert.rejects(draw(context), reason);
-    assert.match(f.tasks()[0].note, reason);
+    const added = f.tasks().filter(task => !previousIds.has(task.id));
+    assert.equal(added.length, 1);
+    assert.equal(added[0].state, "failed");
+    assert.match(added[0].note, reason);
   }
   assert.equal(f.state.sends, 0);
 });
