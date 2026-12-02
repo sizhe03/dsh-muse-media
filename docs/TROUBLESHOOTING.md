@@ -14,7 +14,7 @@
 | --- | --- |
 | 图片比预期小 | 去「设置 → Muse → 生成记录」，找到本次任务，点「打开文件所在位置」。在 Windows 文件属性的「详细信息」里查看实际宽高。若显示「仅预览」，打开该条记录的 Muse 原对话，检查可下载的原图。旧版曾保存过 498 × 498 的小图。 |
 | 下载的文件和发送给别人的文件看起来不同 | 插件将取回的媒体字节直接写盘。用 PowerShell 对两个文件分别执行 `Get-FileHash -Algorithm SHA256 -LiteralPath '文件路径'`。相同的哈希说明两份文件内容一致。原图和预览的判断还要看实际像素。 |
-| 成片画幅和对话里说的不一样 | **以文件实测为准，不以 Muse 对话文本为准。** Muse 回复里写的比例可能和实际导出的不符——实测出现过对话写 16:9、文件是 960 × 960（1:1）的情况。用下面的命令读容器里的真实宽高和时长，不必安装任何工具。 |
+| 成片画幅和请求的不一样 | 查看工具回执中的「成片规格」。这里显示从文件读到的宽高、比例和播放时长。「生成耗时」表示等待这次任务完成的时间。旧回执或缺少规格的回执可以用下方方法核对。 |
 | 发送后显示「结果未知」 | 先到该账号的 Muse 原对话查看作品是否已经生成。再次提交是一次新的生成，可能再次消耗额度。 |
 | Muse 提示内容不符合政策 | 查看插件附带的 Muse 原话，按具体原因调整描述。若显示超时，错误里的页面末尾文字有助于判断 Muse 当时返回了什么。 |
 | 额度耗尽或限流 | 查看该账号的额度读数和上游给出的重置或重试时间。任务遇到这两类限制会停止。 |
@@ -38,7 +38,7 @@ $item = $dir.ParseName((Split-Path $f -Leaf))
 "帧率: " + $dir.GetDetailsOf($item, 315)
 ```
 
-**对话里出现的比例文字不能作为成片规格的依据。** 实测过一次：Muse 回复写 16:9，文件实际是 960 × 960（1:1）。以文件实测为准。
+怀表示例的工具参数填了 16:9，DSH 最后的总结也写了 16:9。读取 MP4 得到的成片是 960 × 960（1:1），播放时长 5 秒，生成耗时约 63 秒。
 
 ### 视频提示地区不可用
 日本、新加坡都有 Meta 发布的 Muse 上线公告。公告说明当地可以使用 Muse，具体账号的视频权限仍要在网页上单独确认。[日本上线公告](https://about.fb.com/ja/news/2026/10/muse-personal-ai-agent-launches-in-japan/) · [新加坡上线公告](https://about.fb.com/news/2026/10/muse-is-now-available-in-singapore-the-worlds-first-personal-ai-agent-built-for-everyone/)
@@ -59,7 +59,7 @@ $item = $dir.ParseName((Split-Path $f -Leaf))
 | --- | --- |
 | An image is smaller than expected | Find this specific task under Settings → Muse → History and select **Show in folder**. On Windows, check the pixel dimensions under Properties → Details. If the record says **Preview only**, open its Muse conversation and look for a full-size download. Some older versions saved 498 × 498 previews. |
 | Two copies look different | The plugin saves the bytes it retrieves. Run `Get-FileHash -Algorithm SHA256 -LiteralPath 'file path'` on each copy in PowerShell. Matching hashes establish that the bytes match. Check the dimensions to distinguish a preview from a full-size image. |
-| The video's shape differs from what the chat says | **Trust the file, not the chat text.** The ratio in Muse's reply may not match what it exported — one run said 16:9 while the file was 960 × 960 (1:1). Check the file itself. |
+| The video's shape differs from the request | The tool receipt reports the dimensions, aspect ratio and playback duration it could read from the file. Generation time measures how long the task took. For older receipts or missing fields, check the saved file as described below. |
 | The outcome is unknown after sending | Check the conversation on the original Muse account for a result before submitting again. Another generation can spend more allowance. |
 | Muse declined the content | Read Muse’s quoted reply and revise the prompt accordingly. A timeout may include the last text from the page, which can help identify the upstream response. |
 | The account is out of allowance or rate-limited | Check the account reading and any reset or retry time supplied by Muse. Either limit stops the task. |
@@ -83,7 +83,7 @@ $item = $dir.ParseName((Split-Path $f -Leaf))
 "fps:      " + $dir.GetDetailsOf($item, 315)
 ```
 
-**A ratio mentioned in the chat is not evidence of the output's shape.** One run reported 16:9 while the file was 960 × 960 (1:1). Go by the file.
+The pocket watch example requested 16:9 and the DSH chat summary repeated it. The saved MP4 measures 960 × 960 (1:1) and plays for 5 seconds. Generation took about 63 seconds.
 
 ### Muse reports video is unavailable in this region
 

@@ -109,6 +109,25 @@ function fixture(t, config = {}, accounts = [{ id: "acc-01", label: "Studio", st
 
 const image = { bytes: Buffer.from("offline result"), mime: "image/png", kind: "image" };
 
+test("video prompts carry only requested ratios and receipts describe the returned file", async t => {
+  const f = fixture(t);
+  const tool = f.registry.get("muse_draw_video");
+  let specs = { width: 960, height: 960, durationSeconds: 5.04 };
+  f.page("waitMedia", async () => ({ ...image, kind: "video", mime: "video/mp4", ...specs }));
+  const result = await tool.execute({ prompt: "watch", size: "16:9", seconds: 8 });
+  assert.equal(f.state.prompt, "watch\n\n(Preferred aspect ratio: 16:9; Target duration: 8 seconds)");
+  assert.equal(result.aspectRatio, "1:1");
+  const render = raw => tool.output.render({}, raw)[0].text;
+  const receipt = render({ ...result, seconds: 63.3 });
+  assert.match(receipt, /960 × 960（1:1） · 时长 5\.04 秒/);
+  assert.match(receipt, /生成耗时 63 秒/);
+  assert.doesNotMatch(receipt, /16:9|8 秒/);
+  specs = {};
+  const unknown = await tool.execute({ prompt: "watch" });
+  assert.equal(f.state.prompt, "watch");
+  assert.doesNotMatch(render(unknown), /成片规格|时长|16:9/);
+});
+
 for (const enabled of [false, true]) {
   test(`the full image brief reaches the send boundary with independent generation ${enabled}`, async (t) => {
     const f = fixture(t, { independentGeneration: enabled });

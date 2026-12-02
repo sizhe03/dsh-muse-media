@@ -7,7 +7,7 @@
 //      accept that shape rather than treating it as an empty result.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -107,6 +107,22 @@ async function run(html, fn, ...args) {
 }
 
 /* ---- pageReady ---- */
+
+test("video metadata comes from the transferred file and decoding is optional", async t => {
+  if (handle === undefined) return t.skip("no Chrome on this machine");
+  const bytes = readFileSync(new URL("./fixtures/portrait-1s.webm", import.meta.url));
+  const page = new MusePage(handle);
+  const fetchVideo = data => page.fetchMedia("data:video/webm;base64," + data.toString("base64"), { kind: "video" });
+  const media = await fetchVideo(bytes);
+  assert.deepEqual(media.bytes, bytes);
+  assert.deepEqual([media.width, media.height, media.durationSeconds], [32, 48, 1]);
+  const bad = Buffer.from("no readable video header");
+  const unknown = await fetchVideo(bad);
+  assert.deepEqual(unknown.bytes, bad);
+  assert.equal(unknown.width, undefined);
+  assert.equal(unknown.durationSeconds, undefined);
+  assert.equal(await handle.js("window.__museMediaCache === undefined"), true);
+});
 
 test("waitMedia waits past a sibling upload preview and delivers the assistant's bytes", async (t) => {
   if (handle === undefined) return t.skip("no Chrome on this machine");

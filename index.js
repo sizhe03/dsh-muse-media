@@ -3632,6 +3632,13 @@ function imageTool(runtime) {
   };
 }
 
+function videoAspectRatio(width, height) {
+  if (!Number.isSafeInteger(width) || width <= 0 || !Number.isSafeInteger(height) || height <= 0) return undefined;
+  let a = width, b = height;
+  while (b) [a, b] = [b, a % b];
+  return `${width / a}:${height / a}`;
+}
+
 function videoTool(runtime) {
   return {
     name: "muse_draw_video",
@@ -3682,7 +3689,7 @@ function videoTool(runtime) {
         size: {
           type: "string",
           enum: IMAGE_SIZE,
-          description: "画幅提示，默认 16:9；上游不保证严格遵循。",
+          description: "仅在用户指定画幅时填写。省略时由 Muse 决定。实际成片画幅见返回的 aspectRatio。",
         },
         seconds: {
           type: "number",
@@ -3703,29 +3710,40 @@ function videoTool(runtime) {
           mime: { type: "string" },
           width: { type: "integer" },
           height: { type: "integer" },
+          aspectRatio: { type: "string", description: "从成片读取的显示宽高比。" },
+          durationSeconds: { type: "number", description: "从成片读取的播放时长（秒）。" },
           taskId: { type: "string" },
           account: { type: "string" },
           accountReason: { type: "string" },
           sentAction: { type: "string" },
           deliveryEvidence: { type: "string" },
           firstFrame: { type: "string" },
-          seconds: { type: "number" },
+          seconds: { type: "number", description: "本次工具调用的耗时（秒）。" },
         },
         required: ["url", "path", "name", "bytes", "taskId", "account"],
         additionalProperties: false,
       },
       render(_args, raw) {
         const value = asRecord(raw);
+        const specs = [];
+        if (value.aspectRatio && value.width > 0 && value.height > 0) {
+          specs.push(`${value.width} × ${value.height}（${value.aspectRatio}）`);
+        }
+        if (Number.isFinite(value.durationSeconds) && value.durationSeconds > 0) {
+          specs.push(`时长 ${Number(value.durationSeconds.toFixed(3))} 秒`);
+        }
         const lines = [
           `Muse 出视频 · ${String(value.name ?? "?")} · 账号 ${String(value.account ?? "?")} · ` +
-            `${String(value.seconds ?? "?")} 秒 · 任务 ${String(value.taskId ?? "?")}`,
+            (Number.isFinite(value.seconds) ? `生成耗时 ${Math.round(value.seconds)} 秒 · ` : "") +
+            `任务 ${String(value.taskId ?? "?")}`,
+          ...(specs.length ? [`成片规格：${specs.join(" · ")}`] : []),
           `文件：${String(value.path ?? "")}`,
           `播放：${String(value.url ?? "")}`,
         ];
         // Why this account took the task: the choice follows the soonest-expiring
         // allowance, so it may not be the highlighted account.
         if (value.accountReason !== undefined) lines.push(`选号：${String(value.accountReason)}`);
-        if (value.firstFrame !== undefined) lines.splice(2, 0, `首帧证据：${String(value.firstFrame)}`);
+        if (value.firstFrame !== undefined) lines.push(`首帧证据：${String(value.firstFrame)}`);
         return [{ type: "text", text: lines.join("\n") }];
       },
     },
@@ -3741,9 +3759,14 @@ function videoTool(runtime) {
           throw new MuseFailure("seconds 必须是正数。", { code: "INVALID_ARGS", kind: FAILURE.INVALID });
         }
       }
-      const size = nonEmpty(record.size) ?? "16:9";
+      const size = record.size;
+      if (size !== undefined && !IMAGE_SIZE.includes(size)) {
+        throw new MuseFailure(`size 只接受 ${IMAGE_SIZE.join(" / ")}，收到 "${size}"。`, {
+          code: "INVALID_ARGS", kind: FAILURE.INVALID,
+        });
+      }
       const hints = [];
-      if (size !== "16:9") hints.push(`Preferred aspect ratio: ${size}`);
+      if (size !== undefined) hints.push(`Preferred aspect ratio: ${size}`);
       if (typeof seconds === "number") hints.push(`Target duration: ${Math.round(seconds)} seconds`);
       const prompt =
         hints.length === 0 ? brief : `${brief}\n\n(${hints.join("; ")})`;
@@ -3767,6 +3790,8 @@ function videoTool(runtime) {
         mime: result.mime,
         width: result.media.width,
         height: result.media.height,
+        aspectRatio: videoAspectRatio(result.media.width, result.media.height),
+        durationSeconds: result.media.durationSeconds,
         taskId: result.taskId,
         account: result.account.label,
         accountReason: result.accountReason,
