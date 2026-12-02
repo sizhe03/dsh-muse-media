@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import { looksLikeRegionRefusal, looksLikeContentRefusal } from "../lib/pool.js";
+import { videoTool } from "../lib/tools.js";
 
 const guide = readFileSync("docs/TROUBLESHOOTING.md", "utf8");
 const [zh, en] = guide.split(/^## English$/m);
-const toolText = readFileSync("index.js", "utf8");
 
 test("a 403 naming a region is recognised", () => {
   // Muse answers 403 for an unsupported region, and the reply says so. The plugin sees the text, not the
@@ -46,6 +46,7 @@ test("the documentation records registration email among the factors considered"
 });
 
 test("the tool description tells the model not to suggest retrying with another IP", () => {
+  const toolText = videoTool({ settings: () => ({}) }).description;
   // Otherwise a model reads "region-restricted" and advises exactly the one thing that cannot work.
   assert.match(toolText, /不要建议用户换 IP/, "the video tool must rule out that advice");
   assert.match(toolText, /图片生成不受影响/, "and must point at the path that still works");

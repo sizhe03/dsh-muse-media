@@ -5,6 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { imageTool, videoTool, quotaTool } from "../lib/tools.js";
 
 /* ---- the resolver, mirroring accountForRequest ---- */
 
@@ -59,11 +60,10 @@ test("a known but unusable account is refused", () => {
 /* ---- the wiring ---- */
 
 test("all three tools declare the parameter", () => {
-  const index = readFileSync("index.js", "utf8");
-  for (const tool of ["muse_draw_image", "muse_draw_video", "muse_quota"]) {
-    const at = index.indexOf(`name: "${tool}"`);
-    const block = index.slice(at, at + 1400);
-    assert.match(block, /account: ACCOUNT_FIELD/, `${tool} must declare it`);
+  const runtime = { settings: () => ({}) };
+  for (const makeTool of [imageTool, videoTool, quotaTool]) {
+    const tool = makeTool(runtime);
+    assert.equal(tool.parameters.properties.account.type, "string", tool.name);
   }
 });
 
@@ -84,8 +84,17 @@ test("a refusal is an error, not a fallback", () => {
   );
 });
 
-test("every generation call site passes the argument through", () => {
-  const index = readFileSync("index.js", "utf8");
-  assert.match(index, /kind: "image"[^;\n]*account: record\.account/, "image");
-  assert.match(index, /kind: "video",[\s\S]{0,200}?account: record\.account/, "video");
+test("every generation call site passes the argument through", async () => {
+  for (const [kind, makeTool] of [["image", imageTool], ["video", videoTool]]) {
+    const stop = new Error("stop before generation");
+    const tool = makeTool({
+      settings: () => ({}),
+      runMediaTask(request) {
+        assert.equal(request.kind, kind);
+        assert.equal(request.account, "acc-02");
+        throw stop;
+      },
+    });
+    await assert.rejects(tool.execute({ account: "acc-02", prompt: "test" }), error => error === stop);
+  }
 });
