@@ -8,7 +8,7 @@ import { setImmediate as nextTurn } from "node:timers/promises";
 import { apply } from "../index.js";
 import { MuseBrowser } from "../lib/browser.js";
 import { MusePage } from "../lib/muse.js";
-import { TaskStore } from "../lib/store.js";
+import { AccountStore, TaskStore } from "../lib/store.js";
 import { DatabaseSync } from "node:sqlite";
 import { legacyThreadUrl } from "../lib/recovery.js";
 import { MuseFailure } from "../lib/pool.js";
@@ -108,6 +108,46 @@ function fixture(t, config = {}, accounts = [{ id: "acc-01", label: "Studio", st
 }
 
 const image = { bytes: Buffer.from("offline result"), mime: "image/png", kind: "image" };
+
+test("a failed account usage write preserves the delivered video", async t => {
+  const f = fixture(t);
+  f.page("waitMedia", async () => ({ ...image, kind: "video", mime: "video/mp4" }));
+  const update = AccountStore.prototype.update;
+  let rejectedWrites = 0;
+  t.mock.method(AccountStore.prototype, "update", function (id, patch) {
+    if (patch.lastUsedAt !== undefined) {
+      rejectedWrites++;
+      throw new Error("account store unavailable");
+    }
+    return update.call(this, id, patch);
+  });
+  const result = await f.video();
+  assert.equal(rejectedWrites, 1);
+  assert.equal(f.state.sends, 1);
+  const [task] = f.tasks();
+  assert.equal(task.id, result.taskId);
+  assert.equal(task.state, "delivered");
+  assert.equal(task.media, result.path);
+  assert.deepEqual(readFileSync(result.path), image.bytes);
+});
+
+test("a failed chat attachment returns a text receipt for the saved image", async t => {
+  const f = fixture(t);
+  f.page("waitMedia", async () => image);
+  f.attachments.saveImage = async () => { throw new Error("attachment store unavailable"); };
+  const result = await f.draw();
+  assert.equal(f.state.sends, 1);
+  const [task] = f.tasks();
+  assert.equal(task.id, result.taskId);
+  assert.equal(task.state, "delivered");
+  assert.equal(task.media, result.path);
+  assert.deepEqual(readFileSync(result.path), image.bytes);
+  assert.equal(result.attachment, undefined);
+  assert.match(result.attachmentWarning, /聊天预览/);
+  const blocks = f.registry.get("muse_draw_image").output.render({}, result);
+  assert.deepEqual(blocks.map(block => block.type), ["text"]);
+  for (const value of [result.path, result.taskId, result.attachmentWarning]) assert.ok(blocks[0].text.includes(value));
+});
 
 test("video prompts carry only requested ratios and receipts describe the returned file", async t => {
   const f = fixture(t);

@@ -1405,6 +1405,7 @@ class MuseRuntime {
       mediaType,
       name: `muse-${size.replace(":", "x")}-${result.taskId}`,
     });
+    if (!nonEmpty(ref?.attachmentId)) throw new Error("DSH 未返回有效的图片附件编号。");
     return {
       attachmentId: String(ref.attachmentId),
       mediaType: ref.mediaType,
@@ -1703,7 +1704,11 @@ class MuseRuntime {
           config,
           parent,
         });
-        this.#accounts.update(account.id, { lastUsedAt: Date.now(), status: ACCOUNT_STATUS.READY });
+        try {
+          this.#accounts.update(account.id, { lastUsedAt: Date.now(), status: ACCOUNT_STATUS.READY });
+        } catch (error) {
+          this.#log(`任务 ${task.id} 已交付，账号 ${account.id} 的最近使用记录保存失败：${error}`);
+        }
         /**
          * Say which account ran, and why, in the result itself.
          *
