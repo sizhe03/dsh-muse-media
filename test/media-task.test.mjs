@@ -109,6 +109,45 @@ function fixture(t, config = {}, accounts = [{ id: "acc-01", label: "Studio", st
 
 const image = { bytes: Buffer.from("offline result"), mime: "image/png", kind: "image" };
 
+test("images forward an explicit square ratio but leave an unspecified brief untouched", async t => {
+  const f = fixture(t);
+  f.page("waitMedia", async () => image);
+  const tool = f.registry.get("muse_draw_image");
+  await tool.execute({ prompt: "portrait", size: "1:1" });
+  assert.equal(f.state.prompt, "portrait\n\n(Preferred aspect ratio: 1:1)");
+  await tool.execute({ prompt: "portrait" });
+  assert.equal(f.state.prompt, "portrait");
+});
+
+test("a missing delivered file can be retrieved or reattached without another send", async t => {
+  const f = fixture(t);
+  const anchor = { threadUrl: "https://muse.ai/thread/missing", messageId: "original", turn: 1 };
+  f.page("waitMedia", async (_, options) => {
+    if (options.savedRound) assert.equal(options.savedRound.messageId, anchor.messageId);
+    return { ...image, ...anchor };
+  });
+  f.page("openThread", async ({ url }) => assert.equal(url, anchor.threadUrl));
+  const first = await f.draw();
+  rmSync(first.path);
+  const act = name => f.picker("", name, { taskId: first.taskId });
+  const [missing] = (await act("close-task")).snapshot.history;
+  assert.equal(missing.state, "delivered");
+  assert.equal(missing.missingFile, true);
+  assert.equal(missing.recoverable, true);
+  assert.equal(missing.media, undefined);
+  assert.equal((await act("recover-task")).ok, true);
+  const [saved] = f.tasks();
+  assert.deepEqual(readFileSync(saved.media), image.bytes);
+  assert.equal((await act("recover-task")).ok, false);
+  rmSync(saved.media);
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg==", "base64");
+  assert.equal((await f.attach(saved.id, png)).ok, true);
+  assert.deepEqual(readFileSync(f.tasks()[0].media), png);
+  assert.equal(f.tasks()[0].resolvedBy, "local");
+  assert.equal((await f.attach(saved.id, png)).ok, false);
+  assert.equal(f.state.sends, 1);
+});
+
 test("a failed account usage write preserves the delivered video", async t => {
   const f = fixture(t);
   f.page("waitMedia", async () => ({ ...image, kind: "video", mime: "video/mp4" }));

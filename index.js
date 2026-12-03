@@ -679,9 +679,21 @@ class MuseRuntime {
     if (canTraceFreshTask(task) && (!task.turn || task.turn === 1)) return 1;
   }
 
+  #missingDeliveredFile(task) {
+    if (task?.state !== TASK_STATE.DELIVERED) return false;
+    if (!task.media) return true;
+    try {
+      return !lstatSync(join(this.mediaDir(), basename(task.media)), { throwIfNoEntry: false })?.isFile();
+    } catch {
+      // A permissions or I/O error does not establish that the file is gone.
+      return false;
+    }
+  }
+
   async followUp(taskId, action, stream) {
     const task = this.#tasks.recent().find(row => row.id === taskId);
-    if (!needsFollowUp(task)) throw new Error("这条记录已处理或已不在最近的任务中。");
+    const missing = this.#missingDeliveredFile(task);
+    if (!needsFollowUp(task) && !(missing && action !== "close-task")) throw new Error("这条记录已处理或已不在最近的任务中。");
     if (this.#followUps.has(taskId)) throw new Error("这条记录正在处理中。");
     this.#followUps.add(taskId);
     try {
@@ -741,6 +753,7 @@ class MuseRuntime {
       let delivered;
       try {
         if (!this.#tasks.recent().some(row => row.id === taskId)) throw new Error("任务已超出最近记录范围。");
+        if (missing && !this.#missingDeliveredFile(task)) throw new Error("本地文件已恢复，请刷新生成记录。");
         delivered = this.#tasks.update(taskId, { state: TASK_STATE.DELIVERED, media: file, previewOnly: media?.previewOnly,
           turn: task.turn ?? media?.turn,
           resolvedBy: media ? "muse" : "local" });
@@ -1403,7 +1416,7 @@ class MuseRuntime {
     const ref = await attachments.saveImage({
       data,
       mediaType,
-      name: `muse-${size.replace(":", "x")}-${result.taskId}`,
+      name: size ? `muse-${size.replace(":", "x")}-${result.taskId}` : `muse-${result.taskId}`,
     });
     if (!nonEmpty(ref?.attachmentId)) throw new Error("DSH 未返回有效的图片附件编号。");
     return {
@@ -2778,28 +2791,33 @@ class MuseRuntime {
       history: this.#tasks
         .recent()
         .filter((task) => [TASK_STATE.DELIVERED, TASK_STATE.GENERATED_UNSAVED, TASK_STATE.FAILED, TASK_STATE.UNKNOWN, TASK_STATE.CLOSED].includes(task.state))
-        .map((task) => ({
-          id: task.id,
-          kind: task.kind,
-          state: task.state,
-          account: task.accountLabel,
-          previewOnly: task.previewOnly,
-          resolvedBy: task.resolvedBy,
-          reviewable: needsFollowUp(task) && Boolean(this.#accounts.get(task.accountId) && this.#reviewUrl(task)),
-          recoverable: needsFollowUp(task) && Boolean(this.#accounts.get(task.accountId) && this.#recoveryTurn(task)),
-          legacyRecovery: needsFollowUp(task) && !task.messageId && Boolean(this.#recoveryTurn(task)),
-          at: task.createdAt,
-          durationMs: task.durationMs,
-          media: task.media === undefined ? undefined : basename(task.media),
-          filePath: task.media && join(this.mediaDir(), basename(task.media)),
-          threadUrl: museThreadUrl(task.threadUrl),
-          quotaBefore: task.quotaBefore,
-          quotaAfter: task.quotaAfter,
-          note: task.note,
-          /** What was asked for. Tasks recorded before this field existed omit it. */
-          prompt: task.prompt,
-          references: task.references,
-        })),
+        .map((task) => {
+          const missingFile = this.#missingDeliveredFile(task);
+          const followUp = needsFollowUp(task) || missingFile;
+          return {
+            id: task.id,
+            kind: task.kind,
+            state: task.state,
+            account: task.accountLabel,
+            previewOnly: task.previewOnly,
+            resolvedBy: task.resolvedBy,
+            missingFile,
+            reviewable: followUp && Boolean(this.#accounts.get(task.accountId) && this.#reviewUrl(task)),
+            recoverable: followUp && Boolean(this.#accounts.get(task.accountId) && this.#recoveryTurn(task)),
+            legacyRecovery: followUp && !task.messageId && Boolean(this.#recoveryTurn(task)),
+            at: task.createdAt,
+            durationMs: task.durationMs,
+            media: missingFile || task.media === undefined ? undefined : basename(task.media),
+            filePath: task.media && join(this.mediaDir(), basename(task.media)),
+            threadUrl: museThreadUrl(task.threadUrl),
+            quotaBefore: task.quotaBefore,
+            quotaAfter: task.quotaAfter,
+            note: task.note,
+            /** What was asked for. Tasks recorded before this field existed omit it. */
+            prompt: task.prompt,
+            references: task.references,
+          };
+        }),
       /**
        * The settings a user would otherwise have to edit YAML to change.
        *

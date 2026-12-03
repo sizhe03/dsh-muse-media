@@ -116,6 +116,7 @@ window.__ModuleLoader__.load({
       "settings.emptyAccount": "添加 Muse 账号后，打开登录窗口完成首次登录。",
       "settings.regionHint": "中国大陆用户请先在普通浏览器打开 muse.ai，试一下所需的生图或视频功能。若只有插件登录窗口空白，请在该窗口打开同一网址；若 Muse 提示地区不支持，插件沿用网页的权限。",
       "settings.mediaMissing": "媒体文件不可用",
+      "settings.fileMissing": "本地文件缺失",
       "settings.locateFile": "打开文件所在位置",
       "settings.filePath": "本地文件",
       "settings.saveImage": "下载图片",
@@ -299,6 +300,7 @@ window.__ModuleLoader__.load({
       "settings.emptyAccount": "Add a Muse account, then open its browser to sign in.",
       "settings.regionHint": "In mainland China, first open muse.ai in your usual browser and try the image or video feature you need. If only the plugin window is blank, open the same address there. The plugin uses the region and feature access granted by Muse.",
       "settings.mediaMissing": "Media unavailable",
+      "settings.fileMissing": "Local file missing",
       "settings.locateFile": "Show in folder",
       "settings.filePath": "Local file",
       "settings.saveImage": "Download image",
@@ -1191,7 +1193,7 @@ window.__ModuleLoader__.load({
       const [action, setAction] = useState("");
       const [confirmClose, setConfirmClose] = useState(false);
       const fileInput = React.useRef(null);
-      const followUp = task.state === "unknown" || task.state === "generated-unsaved";
+      const followUp = task.missingFile || task.state === "unknown" || task.state === "generated-unsaved";
       async function resolveTask(name, file) {
         setAction(name);
         setLocationError("");
@@ -1244,8 +1246,8 @@ window.__ModuleLoader__.load({
                 "aria-expanded": open, "aria-label": summaryLabel + " · " + title, title: summaryLabel,
                 onClick: () => { setFailed(false); setOpen(!open); } }, ...summary)
             : h("div", { className: "muse-record-summary" }, ...summary),
-          h("span", { className: "muse-state", "data-tone": task.state === "closed" ? "neutral" : task.previewOnly ? "warn" : task.state === "delivered" ? "ok" : task.state === "failed" ? "bad" : "warn" },
-            task.previewOnly ? (String(locale).startsWith("zh") ? "仅预览" : "Preview only") : t("settings." + (states[task.state] || "stateUnknown")))),
+          h("span", { className: "muse-state", "data-tone": task.state === "closed" ? "neutral" : task.missingFile || task.previewOnly ? "warn" : task.state === "delivered" ? "ok" : task.state === "failed" ? "bad" : "warn" },
+            task.missingFile ? t("settings.fileMissing") : task.previewOnly ? (String(locale).startsWith("zh") ? "仅预览" : "Preview only") : t("settings." + (states[task.state] || "stateUnknown")))),
         (task.media || task.threadUrl) && h("div", { className: "muse-record-actions" },
           task.media && h("button", { type: "button", className: "muse-text-btn", onClick: revealFile,
             disabled: locating, title: task.filePath }, t("settings.locateFile")),
@@ -1266,7 +1268,7 @@ window.__ModuleLoader__.load({
               onChange: event => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void resolveTask("attach-task-file", file); } }),
             h("button", { type: "button", className: "muse-text-btn", disabled: !!action,
               onClick: () => fileInput.current?.click() }, t("settings.attachFile")),
-            h("button", { type: "button", className: "muse-text-btn", disabled: !!action,
+            !task.missingFile && h("button", { type: "button", className: "muse-text-btn", disabled: !!action,
               onClick: () => confirmClose ? resolveTask("close-task") : setConfirmClose(true) },
             t(confirmClose ? "settings.confirmClose" : "settings.closeTask")),
             confirmClose && h("button", { type: "button", className: "muse-text-btn", disabled: !!action,
@@ -1288,7 +1290,7 @@ window.__ModuleLoader__.load({
       const [filter, setFilter] = useState("all");
       const [limit, setLimit] = useState(8);
       const filtered = history.filter(task => filter === "followUp"
-        ? task.state === "unknown" || task.state === "generated-unsaved" : filter === "all" || task.kind === filter);
+        ? task.missingFile || task.state === "unknown" || task.state === "generated-unsaved" : filter === "all" || task.kind === filter);
       return h("section", { className: "muse-pane" },
         h("header", { className: "muse-list-head" },
           h("h4", null, t("settings.history")),
@@ -1298,7 +1300,7 @@ window.__ModuleLoader__.load({
             onClick: () => { setFilter(key); setLimit(8); } }, t("settings." + key)))),
         filtered.length === 0 && h("p", { className: "muse-empty" }, t(history.length ? "settings.zeroFilter" : "settings.historyEmpty")),
         filtered.length > 0 && h("div", { className: "muse-records" }, filtered.slice(0, limit).map((task) =>
-          h(HistoryRecord, { key: task.id, task, t, locale, refresh }))),
+          h(HistoryRecord, { key: task.id + ":" + (task.media || ""), task, t, locale, refresh }))),
         filtered.length > 8 && h("button", { type: "button", className: "muse-btn", onClick: () => setLimit(limit === 8 ? filtered.length : 8) },
           t(limit === 8 ? "settings.showAll" : "settings.less")));
     }
