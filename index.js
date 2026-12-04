@@ -24,6 +24,7 @@
  */
 
 import {
+  copyFileSync,
   mkdirSync,
   createReadStream,
   statSync,
@@ -363,6 +364,7 @@ class MuseRuntime {
   #browser;
   #queue = Promise.resolve();
   #queueBusy = undefined;
+  #activeRefDirs = new Set();
   #quotaCache = new Map();
   #quotaInFlight = new Map();
   /**
@@ -1299,21 +1301,20 @@ class MuseRuntime {
    * data URL has to be written down first. Each task gets its own upload
    * directory under `media/refs-<taskId>/`, which makes cleanup exact.
    */
-  async materializeReferences(values, taskId) {
+  async materializeReferences(values, dir) {
     if (values === undefined || values.length === 0) return { files: [], sources: new Set() };
-    const dir = join(this.mediaDir(), `refs-${taskId}`);
-    mkdirSync(dir, { recursive: true });
     const files = [];
     const sources = new Set();
     try {
+      mkdirSync(this.mediaDir(), { recursive: true });
+      mkdirSync(dir);
+      this.#activeRefDirs.add(dir);
       for (let index = 0; index < values.length; index += 1) {
         const resolved = await this.#resolveReference(values[index], dir, index);
         files.push(resolved.path);
         if (resolved.source !== undefined) sources.add(resolved.source);
       }
     } catch (cause) {
-      try { rmSync(dir, { recursive: true, force: true }); }
-      catch (error) { this.#log(`无法清理任务 ${taskId} 的临时参考图：${error}`); }
       throw new MuseFailure(`参考图准备失败，本次未发送。${cause instanceof Error ? cause.message : String(cause)}`, {
         code: cause.code ?? "REFERENCE_UNREADABLE", kind: FAILURE.ATTACHMENT_INCOMPLETE, stage: "prepare", cause,
       });
@@ -1357,16 +1358,25 @@ class MuseRuntime {
       return { path, source: raw };
     }
 
-    if (raw.startsWith("file://")) {
-      const path = decodeURIComponent(new URL(raw).pathname.replace(/^\/([A-Za-z]:)/, "$1"));
-      if (existsSync(path)) return { path, source: raw };
+    const fileUrl = raw.startsWith("file://");
+    const path = fileUrl ? fileURLToPath(raw) : raw;
+    if (existsSync(path)) {
+      if (!statSync(path).isFile()) throw new MuseFailure(`第 ${index + 1} 个参考图不是普通文件。`, {
+        code: "REFERENCE_UNREADABLE", kind: FAILURE.ATTACHMENT_INCOMPLETE,
+      });
+      // Freeze the submitted bytes and filename while this request waits for the page.
+      const localDir = join(dir, `local-${index + 1}`);
+      mkdirSync(localDir);
+      const copy = join(localDir, basename(path));
+      copyFileSync(path, copy);
+      return { path: copy, source: raw };
+    }
+    if (fileUrl) {
       throw new MuseFailure(`第 ${index + 1} 个参考图不存在：${path}`, {
         code: "REFERENCE_MISSING",
         kind: FAILURE.ATTACHMENT_INCOMPLETE,
       });
     }
-
-    if (existsSync(raw)) return { path: raw, source: raw };
 
     if (raw.startsWith("sha256:")) {
       throw new MuseFailure(`在当前对话中找不到第 ${index + 1} 张图片附件（${raw}）。请重新附上图片，或传入本机文件路径。`, {
@@ -1526,38 +1536,35 @@ class MuseRuntime {
       );
     }
 
-    const task = this.#tasks.create({
-      kind,
-      accountId: chosen.id,
-      accountLabel: chosen.label,
-      parentTaskId: parent?.id,
-      /**
-       * Stored at birth, not on delivery.
-       *
-       * A run that fails still had a prompt, and "what did I ask for when this broke" is exactly the question the
-       * history should answer. Reference files are reduced to their names: the paths are temporary copies that may be
-       * gone by the time anyone reads the record.
-       */
-      prompt,
-      /**
-       * `references` is optional — a text-only generation has none. Reference files are reduced to their names: the
-       * originals are temporary copies that may be gone by the time anyone reads the record.
-       */
-      references: (references ?? [])
-        .map(entry => typeof entry === "string"
-          ? (entry.startsWith("data:") ? undefined : basename(entry))
-          : (entry.name ? basename(entry.name) : entry.attachmentId))
-        .filter(Boolean),
-    });
+    const id = TaskStore.newId();
+    const refDir = join(this.mediaDir(), `refs-${id}`);
+    const ready = this.materializeReferences(references, refDir).then(inputs => ({
+      inputs,
+      task: this.#tasks.create({
+        id,
+        kind,
+        accountId: chosen.id,
+        accountLabel: chosen.label,
+        parentTaskId: parent?.id,
+        prompt,
+        references: (references ?? [])
+          .map(entry => typeof entry === "string"
+            ? (entry.startsWith("data:") ? undefined : basename(entry))
+            : (entry.name ? basename(entry.name) : entry.attachmentId))
+          .filter(Boolean),
+      }),
+    }));
 
-    return this.runExclusive(
-      `${kind === "video" ? "生视频" : "生图"} ${task.id}`,
+    // Reserve the page in submission order, even when attachment reads finish out of order.
+    const execution = this.runExclusive(
+      `${kind === "video" ? "生视频" : "生图"} ${id}`,
       async () => {
+        const { inputs, task } = await ready;
         try {
           return await this.#runAccountLoop({
             kind,
             prompt,
-            references,
+            inputs,
             preferred: chosen,
             task,
             parent,
@@ -1581,6 +1588,16 @@ class MuseRuntime {
       },
       { accountId: chosen.id },
     );
+    try {
+      // A local rejection reaches the tool even if another generation holds the page.
+      const [, result] = await Promise.all([ready, execution]);
+      return result;
+    } finally {
+      if (this.#activeRefDirs.delete(refDir)) {
+        try { rmSync(refDir, { recursive: true, force: true }); }
+        catch (error) { this.#log(`无法清理任务 ${id} 的临时参考图：${error}`); }
+      }
+    }
   }
 
   /**
@@ -1593,7 +1610,7 @@ class MuseRuntime {
    * unreadable page) ends the attempt on that account and never spends somebody
    * else's quota on the same prompt.
    */
-  async #runAccountLoop({ kind, prompt, references, preferred, task, config, parent }) {
+  async #runAccountLoop({ kind, prompt, inputs, preferred, task, config, parent }) {
     const attempted = [preferred.id];
     let account = preferred;
     let lastFailure;
@@ -1719,7 +1736,7 @@ class MuseRuntime {
         const result = await this.#attemptOnAccount({
           kind,
           prompt,
-          references,
+          inputs,
           account,
           task,
           config,
@@ -1845,8 +1862,7 @@ class MuseRuntime {
   }
 
   /** One account's whole attempt, from page open to media bytes. */
-  async #attemptOnAccount({ kind, prompt, references, account, task, config, parent }) {
-    const { files, sources } = await this.materializeReferences(references, task.id);
+  async #attemptOnAccount({ kind, prompt, inputs: { files, sources }, account, task, config, parent }) {
     const revision = parent ? { threadUrl: museThreadUrl(parent.threadUrl), turn: parent.turn } : undefined;
     if (revision && parent.messageId && !parent.selected) revision.messageId = parent.messageId;
 
@@ -2265,12 +2281,7 @@ class MuseRuntime {
   }
 
   /**
-   * Remove the per-task reference directories left behind by earlier runs.
-   *
-   * `materializeReferences` creates `refs-<taskId>/` per task and the comment says
-   * the naming "makes cleanup exact", but no cleanup existed — a live install had
-   * five empty directories. They are cheap, but they accumulate one per task, so
-   * they are swept whenever the settings card asks for a snapshot.
+   * Sweep stale reference directories left by interrupted or older runs.
    */
   #sweepRefDirs() {
     const dir = this.mediaDir();
@@ -2284,8 +2295,8 @@ class MuseRuntime {
     for (const entry of entries) {
       if (!entry.isDirectory() || !entry.name.startsWith("refs-")) continue;
       const full = join(dir, entry.name);
+      if (this.#activeRefDirs.has(full)) continue;
       try {
-        // Only directories that no running task could still be filling.
         if (statSync(full).mtimeMs < cutoff) rmSync(full, { recursive: true, force: true });
       } catch {
         /* leave it for the next sweep */
@@ -3169,7 +3180,7 @@ class MuseRuntime {
         if (entry.isDirectory()) {
           // Reference scratch directories are per-task and carry nothing the user
           // asked to keep, so they go with the clear.
-          if (entry.name.startsWith("refs-")) {
+          if (entry.name.startsWith("refs-") && !this.#activeRefDirs.has(full)) {
             try {
               rmSync(full, { recursive: true, force: true });
               removed += 1;

@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { Readable } from "node:stream";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { apply } from "../index.js";
 import { MuseBrowser } from "../lib/browser.js";
@@ -122,13 +123,60 @@ test("empty reference lists stop both tools before creating a task", async t => 
   assert.equal(f.state.sends, 0);
 });
 
-test("invalid second reference cleans staged files and records a pre-send error", async t => {
-  const f = fixture(t);
-  await assert.rejects(f.registry.get("muse_draw_image").execute({ prompt: "test",
-    image: ["data:image/png;base64,YQ==", join(f.root, "absent.png")] }), /本次未发送/);
-  assert.match(f.tasks()[0].note, /本次未发送/);
+test("invalid second reference preserves all 40 journal entries and removes partial uploads", async t => {
+  const history = Array.from({ length: 40 }, (_, i) => ({
+    id: "prior-" + i, kind: "image", state: "delivered", createdAt: i + 1, updatedAt: i + 1,
+  }));
+  const f = fixture(t, {}, undefined, history);
+  const journal = join(f.root, "tasks.json");
+  const before = readFileSync(journal);
+  for (const kind of ["image", "video"]) {
+    await assert.rejects(f.registry.get("muse_draw_" + kind).execute({ prompt: "test",
+      image: ["data:image/png;base64,YQ==", join(f.root, "absent.png")] }), /本次未发送/);
+    await assert.rejects(f.registry.get("muse_draw_" + kind).execute({ prompt: "test",
+      image: f.root }), /本次未发送.*不是普通文件/);
+    assert.deepEqual(readFileSync(journal), before);
+  }
   assert.deepEqual(readdirSync(join(f.root, "media")), []);
   assert.equal(f.state.sends, 0);
+});
+
+test("a busy page still rejects invalid input promptly and keeps valid queued references available", { timeout: 5000 }, async t => {
+  const f = fixture(t);
+  const started = Promise.withResolvers();
+  const finish = Promise.withResolvers();
+  f.page("waitMedia", async () => {
+    if (f.state.sends === 1) {
+      started.resolve();
+      await finish.promise;
+    }
+    return image;
+  });
+  f.page("attachFiles", async files => {
+    assert.deepEqual(files.map(file => readFileSync(file, "utf8")), ["a", "original", "original"]);
+    return { attached: files.length };
+  });
+  const first = f.draw("first");
+  await started.promise;
+  const tool = f.registry.get("muse_draw_image");
+  const local = join(f.root, "my reference.png");
+  writeFileSync(local, "original");
+  const queued = tool.execute({ prompt: "queued", image: ["data:image/png;base64,YQ==", local, pathToFileURL(local).href] });
+  try {
+    await assert.rejects(tool.execute({ prompt: "invalid", image: join(f.root, "missing.png") }), /本次未发送/);
+    await nextTurn();
+    assert.deepEqual(f.tasks().map(task => task.prompt).sort(), ["first", "queued"]);
+    assert.equal(f.tasks().find(task => task.prompt === "queued").state, "queued");
+    writeFileSync(local, "changed while queued");
+    assert.equal(f.state.sends, 1);
+    assert.equal((await f.picker("", "clear-media")).removed, 0);
+  } finally {
+    finish.resolve();
+    await Promise.all([first, queued]);
+  }
+  assert.equal(f.state.sends, 2);
+  assert.ok(f.tasks().every(task => task.state === "delivered"));
+  assert.ok(readdirSync(join(f.root, "media")).every(name => !name.startsWith("refs-")));
 });
 
 test("late edits to the parent cannot confirm a revision; its own echo can start media polling", async t => {
@@ -674,7 +722,7 @@ for (const kind of ["image", "video"]) {
   });
 }
 
-test("unavailable references and failed verification stop before sending and record distinct reasons", async t => {
+test("unavailable references and failed verification return distinct reasons without journaling a generation", async t => {
   const f = fixture(t);
   const ref = { attachmentId: "sha256:" + "3".repeat(64), mediaType: "image/jpeg", bytes: 9, width: 3, height: 5 };
   const args = { image: ref.attachmentId, prompt: "test" };
@@ -682,13 +730,9 @@ test("unavailable references and failed verification stop before sending and rec
   const context = callContext({ role: "user", content: [{ type: "image", attachment: ref }] });
   await assert.rejects(draw(callContext(human(ref.attachmentId))), /当前对话中找不到/);
   for (const [code, reason] of [["ATTACHMENT_NOT_FOUND", /附件库中已不存在/], ["ATTACHMENT_CORRUPT", /未通过 DSH 的内容或元数据校验/]]) {
-    const previousIds = new Set(f.tasks().map(task => task.id));
     f.attachments.readImage = async () => { throw Object.assign(new Error(), { code }); };
     await assert.rejects(draw(context), reason);
-    const added = f.tasks().filter(task => !previousIds.has(task.id));
-    assert.equal(added.length, 1);
-    assert.equal(added[0].state, "failed");
-    assert.match(added[0].note, reason);
+    assert.deepEqual(f.tasks(), []);
   }
   assert.equal(f.state.sends, 0);
 });
