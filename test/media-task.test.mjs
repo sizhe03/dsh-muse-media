@@ -109,6 +109,43 @@ function fixture(t, config = {}, accounts = [{ id: "acc-01", label: "Studio", st
 
 const image = { bytes: Buffer.from("offline result"), mime: "image/png", kind: "image" };
 
+test("empty reference lists stop both tools before creating a task", async t => {
+  const f = fixture(t);
+  for (const name of ["muse_draw_image", "muse_draw_video"]) {
+    const tool = f.registry.get(name);
+    assert.equal(tool.parameters.properties.image.minItems, 1);
+    for (const image of [[], "[]", " [ ] "]) {
+      await assert.rejects(tool.execute({ prompt: "test", image }), { code: "INVALID_ARGS" });
+    }
+  }
+  assert.deepEqual(f.tasks(), []);
+  assert.equal(f.state.sends, 0);
+});
+
+test("invalid second reference cleans staged files and records a pre-send error", async t => {
+  const f = fixture(t);
+  await assert.rejects(f.registry.get("muse_draw_image").execute({ prompt: "test",
+    image: ["data:image/png;base64,YQ==", join(f.root, "absent.png")] }), /本次未发送/);
+  assert.match(f.tasks()[0].note, /本次未发送/);
+  assert.deepEqual(readdirSync(join(f.root, "media")), []);
+  assert.equal(f.state.sends, 0);
+});
+
+test("late edits to the parent cannot confirm a revision; its own echo can start media polling", async t => {
+  const href = "https://muse.ai/thread/lemon";
+  const parent = { id: "parent", index: 0, text: "lemon" };
+  const baseline = { href, users: [parent], agents: [{ text: "old" }], attachments: [], stop: false,
+    composer: { text: "", attachments: 0 } };
+  let snapshot = { ...baseline, agents: [{ text: "late change" }] };
+  const page = new MusePage({ closed: false });
+  t.mock.method(page, "snapshot", async () => snapshot);
+  const options = { revision: { threadUrl: href, turn: 1, messageId: parent.id },
+    expectedPrompt: "Make the lemon green.", unknownMs: 0 };
+  assert.equal((await page.waitDelivery(baseline, options)).unknown, true);
+  snapshot = { ...baseline, users: [parent, { id: "new", index: 2, text: options.expectedPrompt }] };
+  assert.equal((await page.waitDelivery(baseline, { ...options, unknownMs: 500 })).evidence, "user-bubble");
+});
+
 test("images forward an explicit square ratio but leave an unspecified brief untouched", async t => {
   const f = fixture(t);
   f.page("waitMedia", async () => image);
@@ -201,6 +238,11 @@ test("video prompts carry only requested ratios and receipts describe the return
   assert.match(receipt, /960 × 960（1:1） · 时长 5\.04 秒/);
   assert.match(receipt, /生成耗时 63 秒/);
   assert.doesNotMatch(receipt, /16:9|8 秒/);
+  specs = { width: 832, height: 1104, durationSeconds: 5 };
+  const portrait = await tool.execute({ prompt: "portrait" });
+  assert.equal(portrait.aspectRatio, "52:69");
+  assert.match(render(portrait), /832 × 1104/);
+  assert.doesNotMatch(render(portrait), /52:69|3:4/);
   specs = {};
   const unknown = await tool.execute({ prompt: "watch" });
   assert.equal(f.state.prompt, "watch");
@@ -795,6 +837,7 @@ test("a timeout checkpoints the echo before media is read and recovers once with
   f.page("waitMedia", async (_, options) => {
     if (!reads++) {
       assert.equal(f.tasks()[0].messageId, "original");
+      assert.equal(f.tasks()[0].state, "possibly-sent");
       throw Object.assign(new Error("no media yet"), { code: "MEDIA_TIMEOUT" });
     }
     assert.equal(options.savedRound.messageId, "original");
@@ -803,6 +846,9 @@ test("a timeout checkpoints the echo before media is read and recovers once with
   });
   await assert.rejects(f.draw(), { code: "OUTCOME_UNKNOWN" });
   const [original] = f.tasks();
+  assert.equal(original.deliveryEvidence, "user-bubble");
+  assert.match(original.note, /页面已回显本轮用户消息/);
+  assert.doesNotMatch(original.note, /上游已接单/);
   const recover = () => f.picker("", "recover-task", { taskId: original.id });
   const both = await Promise.all([recover(), recover()]);
   assert.equal(both.filter(result => result.ok).length, 1);

@@ -1305,10 +1305,18 @@ class MuseRuntime {
     mkdirSync(dir, { recursive: true });
     const files = [];
     const sources = new Set();
-    for (let index = 0; index < values.length; index += 1) {
-      const resolved = await this.#resolveReference(values[index], dir, index);
-      files.push(resolved.path);
-      if (resolved.source !== undefined) sources.add(resolved.source);
+    try {
+      for (let index = 0; index < values.length; index += 1) {
+        const resolved = await this.#resolveReference(values[index], dir, index);
+        files.push(resolved.path);
+        if (resolved.source !== undefined) sources.add(resolved.source);
+      }
+    } catch (cause) {
+      try { rmSync(dir, { recursive: true, force: true }); }
+      catch (error) { this.#log(`无法清理任务 ${taskId} 的临时参考图：${error}`); }
+      throw new MuseFailure(`参考图准备失败，本次未发送。${cause instanceof Error ? cause.message : String(cause)}`, {
+        code: cause.code ?? "REFERENCE_UNREADABLE", kind: FAILURE.ATTACHMENT_INCOMPLETE, stage: "prepare", cause,
+      });
     }
     return { files, sources };
   }
@@ -2017,6 +2025,7 @@ class MuseRuntime {
         // From here on the request may already be upstream. Every exit lands on
         // `UNKNOWN`, never `FAILED` (G5, A16).
         const delivery = await page.waitDelivery(baseline, {
+          revision, expectedPrompt: outgoing,
           warnMs: config.deliveryWarnSeconds * 1000,
           unknownMs: config.deliveryUnknownSeconds * 1000,
         });
@@ -2036,9 +2045,17 @@ class MuseRuntime {
           );
         }
 
+        // These DOM observations justify waiting for media, but cannot prove
+        // that Muse accepted the job. Keep the original send boundary intact.
+        const observed = ({
+          "user-bubble": "页面已回显本轮用户消息",
+          "stop-visible": "页面已显示停止按钮",
+          "new-agent-bubble": "页面出现新的助手气泡",
+          "agent-text-changed": "页面上的助手文字发生变化",
+          "new-attachment": "页面出现新的附件",
+        })[delivery.evidence] ?? `页面信号：${delivery.evidence}`;
         this.#tasks.update(task.id, {
-          state: TASK_STATE.ACCEPTED,
-          note: `送达证据：${delivery.evidence}`,
+          deliveryEvidence: delivery.evidence, note: observed,
         });
         const rememberRound = round => this.#tasks.update(task.id, round);
         const landed = delivery.snapshot;
@@ -2105,10 +2122,10 @@ class MuseRuntime {
           }
           this.#tasks.update(task.id, {
             state: TASK_STATE.UNKNOWN,
-            note: `已接单，取回媒体时中断：${failure.message}`,
+            note: `${observed}，等待成品时中断：${failure.message}`,
           });
           throw new MuseFailure(
-            `任务 ${task.id} · ${account.label} · 结果未知（上游已接单，但取回媒体时中断：${failure.message}）。` +
+            `任务 ${task.id} · ${account.label} · 结果未知（${observed}，尚未确认成品：${failure.message}）。` +
               `请先看该账号的 Muse 会话，不要直接重发。`,
             { code: "OUTCOME_UNKNOWN", kind: FAILURE.TIMEOUT, stage: "media" },
           );
