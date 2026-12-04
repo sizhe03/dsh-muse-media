@@ -2059,17 +2059,19 @@ class MuseRuntime {
         });
         const rememberRound = round => this.#tasks.update(task.id, round);
         const landed = delivery.snapshot;
-        const position = revision?.turn ?? (baseline.href === THREAD_URL ? 0 : baseline.users?.length ?? 0);
-        const echo = landed?.users?.[position];
-        const url = museThreadUrl(landed?.href);
-        let savedRound;
-        if (url && (!revision || url === revision.threadUrl) && echo &&
-            !(echo.id && baseline.users?.some(row => row.id === echo.id)) &&
-            await page.matchesSubmission(landed, echo, position, outgoing).catch(() => false)) {
-          const round = { threadUrl: url, messageId: echo.id, turn: position + 1 };
-          rememberRound(round);
-          if (echo.id) savedRound = round;
+        let round = delivery.round;
+        if (!revision && !round && landed) {
+          // A fresh job can show Stop or media before the user-bubble signal.
+          const position = baseline.href === THREAD_URL ? 0 : baseline.users?.length ?? 0;
+          const echo = landed.users?.[position];
+          const url = museThreadUrl(landed.href);
+          if (url && echo && !(echo.id && baseline.users?.some(row => row.id === echo.id)) &&
+              await page.matchesSubmission(landed, echo, position, outgoing).catch(() => false)) {
+            round = { threadUrl: url, messageId: echo.id, turn: position + 1 };
+          }
         }
+        if (round) rememberRound(round);
+        const savedRound = round?.messageId ? round : undefined;
 
         /**
          * Two different questions, two different answers.

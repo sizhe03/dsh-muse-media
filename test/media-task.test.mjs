@@ -146,6 +146,30 @@ test("late edits to the parent cannot confirm a revision; its own echo can start
   assert.equal((await page.waitDelivery(baseline, { ...options, unknownMs: 500 })).evidence, "user-bubble");
 });
 
+test("a clipped revision requires a unique adjacent parent and fresh child with the full prompt", async t => {
+  const href = "https://muse.ai/thread/clipped";
+  const first = { id: "first", text: "original" };
+  const parent = { id: "parent", text: "earlier edit" };
+  const child = { id: "child", text: "this edit" };
+  const baseline = { href, users: [first, parent], agents: [], attachments: [], stop: false,
+    composer: { text: "", attachments: 0 } };
+  const revision = { threadUrl: href, turn: 2, messageId: parent.id };
+  let snapshot;
+  const page = new MusePage({ closed: false });
+  t.mock.method(page, "snapshot", async () => snapshot);
+  const check = (users, url = href, parentRevision = revision) => {
+    snapshot = { ...baseline, href: url, users };
+    return page.waitDelivery(baseline, { revision: parentRevision, expectedPrompt: child.text, unknownMs: 0 });
+  };
+  assert.deepEqual((await check([parent, child])).round, { threadUrl: href, messageId: child.id, turn: 3 });
+  for (const users of [[first, child], [parent, { ...child, text: "this" }], [parent, { ...child, id: first.id }],
+    [parent, { text: child.text }], [parent, parent, child], [child, parent, child], [parent, child, first]]) {
+    assert.equal((await check(users)).unknown, true);
+  }
+  assert.equal((await check([parent, child], "https://muse.ai/thread/other")).unknown, true);
+  assert.equal((await check([parent, child], href, { ...revision, messageId: undefined })).unknown, true);
+});
+
 test("images forward an explicit square ratio but leave an unspecified brief untouched", async t => {
   const f = fixture(t);
   f.page("waitMedia", async () => image);
@@ -302,6 +326,25 @@ for (const kind of ["image", "video"]) {
     assert.equal(saved.messageId, "msg-3");
   });
 }
+
+test("a clipped delivery persists the absolute revision before waiting for media", async t => {
+  const threadUrl = "https://muse.ai/thread/clipped";
+  const parent = { id: "parent", state: "delivered", kind: "image", accountId: "acc-01", threadUrl,
+    prompt: "parent", messageId: "second", turn: 2 };
+  const round = { threadUrl, messageId: "third", turn: 3 };
+  const f = fixture(t, {}, undefined, [parent]);
+  f.page("openRevision", async () => {});
+  f.page("waitDelivery", async () => ({ evidence: "user-bubble", round, snapshot: { href: threadUrl,
+    users: [{ id: "second" }, { id: "third", text: "edit" }] } }));
+  f.page("waitMedia", async (_, { savedRound }) => {
+    assert.deepEqual(savedRound, round);
+    const task = f.tasks().find(row => row.parentTaskId === parent.id);
+    assert.deepEqual([task.threadUrl, task.messageId, task.turn], [threadUrl, "third", 3]);
+    return { ...image, ...round };
+  });
+  await f.registry.get("muse_draw_image").execute({ prompt: "edit", continueFromTaskId: parent.id });
+  assert.equal(f.state.sends, 1);
+});
 
 test("a different intervening work does not become the target of an edit", async (t) => {
   const f = fixture(t);

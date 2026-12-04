@@ -274,7 +274,10 @@ test("a virtualized conversation keeps turn 3's image when turn 4 arrives", asyn
   const send = messageId => page.sendOnce({ expectedPrompt: "", revision: { turn: 2, threadUrl: fixtureUrl, messageId } });
   assert.equal((await send("one")).reason, "thread-changed");
   assert.equal((await send("two")).fired, true);
+  await handle.js('document.querySelector("[data-message-id=one]").remove()');
   await append(user("three", "同一条提示") + output("生成失败，正在重试", own));
+  const delivery = await page.waitDelivery(baseline, { revision, expectedPrompt: "同一条提示", unknownMs: 500 });
+  assert.deepEqual(delivery.round, { threadUrl, messageId: "three", turn: 3 });
   let samples = 0;
   t.mock.method(page, "snapshot", async deadline => {
     if (++samples === 2) {
@@ -286,7 +289,7 @@ test("a virtualized conversation keeps turn 3's image when turn 4 arrives", asyn
     return { ...await read(deadline), href: threadUrl };
   });
   const result = await page.waitMedia(baseline, { kind: "image", deadline: Date.now() + 4500,
-    revision, expectedPrompt: "同一条提示" });
+    revision, expectedPrompt: "同一条提示", savedRound: delivery.round });
   assert.deepEqual(result.bytes, Buffer.from(own.split(",")[1], "base64"));
   assert.equal(result.messageId, "three");
   assert.equal(result.turn, 3);
@@ -314,6 +317,17 @@ test("a revision whose echoed ID changes must still match its parent, position a
   assert.deepEqual(newRound, { ...savedRound, messageId: "saved" });
   assert.equal(result.messageId, "saved");
   assert.equal(result.width, 800);
+  // The first user message is no longer mounted. Both initial matching and
+  // replacement of an optimistic ID must still persist the absolute turn.
+  const fullBaseline = { ...baseline, users: [{ id: "first" }, ...baseline.users] };
+  const foldedRevision = { ...revision, turn: 2 };
+  for (const prior of [undefined, { ...savedRound, turn: 3 }]) {
+    let checkpoint;
+    const media = await page.waitMedia(fullBaseline, { kind: "image", revision: foldedRevision, savedRound: prior,
+      expectedPrompt: "change pose", deadline: Date.now() + 4500, onRound: round => { checkpoint = round; } });
+    assert.deepEqual(checkpoint, { threadUrl: url, messageId: "saved", turn: 3 });
+    assert.equal(media.turn, 3);
+  }
   for (const overrides of [{ expectedPrompt: "change" }, { revision: { ...revision, messageId: "another-parent" } }]) {
     await assert.rejects(wait(overrides, 250), { code: "MEDIA_TIMEOUT" });
   }
