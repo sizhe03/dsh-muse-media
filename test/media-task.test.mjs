@@ -422,6 +422,91 @@ test("an unknown or legacy task cannot accidentally start a new chat", async (t)
   assert.equal(f.state.sends, 1);
 });
 
+test("two consecutive tasks: a wedged first page is recycled and the second task succeeds", async (t) => {
+  // The 2026-12-04 shape (#1): the shell loads with no composer and never
+  // recovers, CDP stays healthy, and every later attempt reuses the same page
+  // because a page already on the muse.ai origin is not re-navigated. The
+  // browser that served the wedged page must not survive the first task.
+  const f = fixture(t);
+  const closed = [];
+  t.mock.method(MuseBrowser.prototype, "close", async (id, options) => {
+    closed.push([id, options?.reason]);
+    return true;
+  });
+  let readyState = "no-composer";
+  f.page("waitReady", async () => readyState);
+  f.page("waitMedia", async () => ({ ...image, threadUrl: "https://muse.ai/thread/recovered", turn: 1 }));
+
+  await assert.rejects(f.draw(), { code: "PAGE_NOT_READY" });
+  assert.deepEqual(closed, [["acc-01", "页面卡死，回收浏览器"]]);
+  assert.equal(f.state.sends, 0, "the wedged task never reached the send boundary");
+
+  // The next task reopens the browser (the fixture's withPage stands in for
+  // that reopen) and completes, with exactly one send across both tasks.
+  readyState = "ready";
+  const second = await f.draw();
+  assert.ok(second.taskId);
+  assert.equal(f.state.sends, 1);
+  assert.equal(closed.length, 1, "a successful task does not recycle anything");
+  assert.deepEqual(f.tasks().map((row) => row.state).sort(), ["delivered", "failed"]);
+});
+
+test("a wedged page during quota reading is recycled too", async (t) => {
+  const f = fixture(t);
+  const closed = [];
+  t.mock.method(MuseBrowser.prototype, "close", async (id, options) => {
+    closed.push([id, options?.reason]);
+    return true;
+  });
+  f.page("waitReady", async () => "no-composer");
+  // The quota tool still answers (with whatever it held before); the wedged
+  // browser behind it must not be left for the next generation.
+  await f.quota();
+  assert.deepEqual(closed, [["acc-01", "额度读取时页面卡死，回收浏览器"]]);
+});
+
+test("a PAGE_SCRIPT error and a lone missing upload input do not recycle the browser", async (t) => {
+  // Neither says the shell is wedged: one is an ordinary page exception, the
+  // other can be a markup change on an otherwise rendered page. Recycling on
+  // either would churn browsers for failures a fresh page may not fix.
+  {
+    const f = fixture(t);
+    const closed = [];
+    t.mock.method(MuseBrowser.prototype, "close", async (id, options) => {
+      closed.push([id, options?.reason]);
+      return true;
+    });
+    f.page("checkSession", async () => {
+      throw new MuseFailure("页面脚本出错：boom", { code: "PAGE_SCRIPT" });
+    });
+    await assert.rejects(f.draw(), { code: "PAGE_SCRIPT" });
+    assert.deepEqual(closed, []);
+    assert.equal(f.state.sends, 0);
+  }
+  {
+    const f = fixture(t);
+    const closed = [];
+    t.mock.method(MuseBrowser.prototype, "close", async (id, options) => {
+      closed.push([id, options?.reason]);
+      return true;
+    });
+    f.page("attachFiles", async () => {
+      throw new MuseFailure("找不到上传控件，已停止（不会在没有参考图的情况下提交）。", {
+        code: "NO_UPLOAD_INPUT",
+        kind: "attachment-incomplete",
+        stage: "attach",
+      });
+    });
+    const pixel = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=";
+    await assert.rejects(
+      f.registry.get("muse_draw_image").execute({ prompt: "test", image: pixel }),
+      { code: "NO_UPLOAD_INPUT" },
+    );
+    assert.deepEqual(closed, []);
+    assert.equal(f.state.sends, 0);
+  }
+});
+
 test("a revision on a signed-out account never tries the second account", async (t) => {
   const f = fixture(t, {}, ["acc-01", "acc-02"].map(id => ({ id, label: id, status: "ready" })));
   f.page("waitMedia", async () => ({ ...image, threadUrl: "https://muse.ai/thread/test", turn: 1 }));

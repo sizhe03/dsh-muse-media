@@ -60,7 +60,7 @@ const VERSION = (() => {
 import { imageTool, videoTool, quotaTool, MAX_IMAGE_REFERENCES, MAX_VIDEO_REFERENCES } from "./lib/tools.js";
 import { asRecord, nonEmpty } from "./lib/values.js";
 import { MuseBrowser, MusePaths, locateChrome } from "./lib/browser.js";
-import { MusePage, THREAD_URL, isPromptComplete, museThreadUrl } from "./lib/muse.js";
+import { MusePage, THREAD_URL, isPromptComplete, museThreadUrl, formatReadyDiagnostic } from "./lib/muse.js";
 import { canTraceFreshTask, importTaskFile, legacyThreadUrl, LEGACY_INDEPENDENT_HINT, needsFollowUp, visitTaskThread } from "./lib/recovery.js";
 import { MAIN_CHAT, SIDE_CHAT_RULE, VIDEO_RULE, findVideoRequest, ruleMessage, readRuleReply, readyRuleChat } from "./lib/memory-rule.js";
 import { AccountStore, TaskStore, ThreadLibrary, ACCOUNT_STATUS, TASK_STATE } from "./lib/store.js";
@@ -76,6 +76,7 @@ import {
   rankAccounts,
   isReadingStale,
   resetOrdinal,
+  isPageStuck,
 } from "./lib/pool.js";
 import { mintCode, monotonicNow, probeMessage, runProbe } from "./lib/probe.js";
 
@@ -1131,7 +1132,7 @@ class MuseRuntime {
         },
         async (rawPage) => {
           const page = new MusePage(rawPage, this.#log);
-          const ready = await page.waitReady({ timeoutMs: 40_000 });
+          const ready = await page.waitReady({ timeoutMs: 40_000, reloadIfStuck: true });
           if (ready !== "ready") {
             throw new MuseFailure(
               ready === "signed-out"
@@ -1141,6 +1142,8 @@ class MuseRuntime {
                 code: "PAGE_NOT_READY",
                 kind: ready === "signed-out" ? FAILURE.SIGNED_OUT : FAILURE.SHARED,
                 stage: "quota",
+                pageStuck: ready === "no-composer",
+                diagnosticTail: formatReadyDiagnostic(page.lastReadyDiagnostic),
               },
             );
           }
@@ -1218,6 +1221,12 @@ class MuseRuntime {
           status: ACCOUNT_STATUS.NEEDS_LOGIN,
           statusReason: "读取额度时页面显示登录入口",
         });
+      }
+      if (isPageStuck(failure)) {
+        // A quota read must not extend a browser's life — but leaving a
+        // wedged page running hands it to the next generation. Closing is
+        // the opposite of extending its life.
+        await this.#browser.close(accountId, { reason: "额度读取时页面卡死，回收浏览器" }).catch(() => {});
       }
       return quota;
     }
@@ -1855,6 +1864,14 @@ class MuseRuntime {
         this.#tasks.update(task.id, { state: TASK_STATE.FAILED, note: failure.message });
         if (isBrowserGone(error)) {
           await this.#browser.close(account.id, { reason: "任务中浏览器失联" }).catch(() => {});
+        } else if (isPageStuck(failure)) {
+          // The transport survived but the shell did not, and the failure is
+          // explicitly marked stuck (a pre-send wait ended in no-composer).
+          // Keeping this browser would hand the identical dead page to the
+          // next attempt — a reused page on the muse.ai origin is not
+          // re-navigated — so release the process now and let the next
+          // operation reopen it. The profile and sign-in are untouched.
+          await this.#browser.close(account.id, { reason: "页面卡死，回收浏览器" }).catch(() => {});
         }
         throw failure;
       }
@@ -1871,7 +1888,10 @@ class MuseRuntime {
       { visible: !config.headlessAfterLogin, url: revision?.threadUrl ?? THREAD_URL, timeoutMs: 60_000 },
       async (rawPage) => {
         const page = new MusePage(rawPage, this.#log);
-        const ready = await page.waitReady({ timeoutMs: 45_000 });
+        // Pre-send: this wait may reload a persistently composer-less page
+        // once. Nothing has been sent yet, so the reload cannot duplicate a
+        // submission; waits after the send boundary never opt in.
+        const ready = await page.waitReady({ timeoutMs: 45_000, reloadIfStuck: true });
         if (ready === "signed-out") {
           throw new MuseFailure(`账号 ${account.label} 的会话已失效，需要重新登录。`, {
             code: "SIGNED_OUT",
@@ -1884,6 +1904,8 @@ class MuseRuntime {
             code: "PAGE_NOT_READY",
             kind: FAILURE.SHARED,
             stage: "prepare",
+            pageStuck: ready === "no-composer",
+            diagnosticTail: formatReadyDiagnostic(page.lastReadyDiagnostic),
           });
         }
 
@@ -2479,7 +2501,7 @@ class MuseRuntime {
         { visible: !config.headlessAfterLogin, url: THREAD_URL, timeoutMs: 60_000 },
         async (rawPage) => {
           const page = new MusePage(rawPage, this.#log);
-          const ready = await page.waitReady({ timeoutMs: 40_000 });
+          const ready = await page.waitReady({ timeoutMs: 40_000, reloadIfStuck: true });
           if (ready !== "ready") return undefined;
           return page.readQuota({ timeoutMs: config.quotaTimeoutSeconds * 1000 });
         },
@@ -2550,7 +2572,7 @@ class MuseRuntime {
         { visible: !config.headlessAfterLogin, url: THREAD_URL, timeoutMs: 60_000 },
         async (rawPage) => {
           const page = new MusePage(rawPage, this.#log);
-          const ready = await page.waitReady({ timeoutMs: 40_000 });
+          const ready = await page.waitReady({ timeoutMs: 40_000, reloadIfStuck: true });
           if (ready !== "ready") return undefined;
           return page.readQuota({ timeoutMs: config.quotaTimeoutSeconds * 1000 });
         },
@@ -2668,12 +2690,14 @@ class MuseRuntime {
           { visible: false, url: THREAD_URL, timeoutMs: 60_000 },
           async (rawPage) => {
             const page = new MusePage(rawPage, this.#log);
-            const ready = await page.waitReady({ timeoutMs: Math.max(1_000, remainingMs()) });
+            const ready = await page.waitReady({ timeoutMs: Math.max(1_000, remainingMs()), reloadIfStuck: true });
             if (ready !== "ready") {
               throw new MuseFailure(`页面没有就绪（${ready}），未发送。`, {
                 code: "PAGE_NOT_READY",
                 kind: FAILURE.SHARED,
                 stage: "probe",
+                pageStuck: ready === "no-composer",
+                diagnosticTail: formatReadyDiagnostic(page.lastReadyDiagnostic),
               });
             }
             /**
