@@ -13,18 +13,24 @@
 //
 // The remedies under test, narrowed per review:
 //   - a *pre-send* waitReady may reload a persistently composer-less page
-//     once, inside its original budget; waits without the opt-in (post-send
-//     among them) never reload, so the one-send rule cannot be re-entered;
+//     once, inside its original budget, and only on a page confirmed to be
+//     a Muse chat page — an external identity verification in flight is
+//     left alone; waits without the opt-in (post-send among them) never
+//     reload, so the one-send rule cannot be re-entered;
 //   - clearComposer names its own reset failure;
-//   - only the explicit stuck marker (a wait that ended in no-composer)
-//     earns a browser recycle — PAGE_SCRIPT and a lone missing upload
-//     input do not;
+//   - only the explicit stuck marker earns a browser recycle, and it now
+//     requires the whole sequence: sustained no-composer on a confirmed
+//     chat page, one reload, still missing after the post-reload grace.
+//     A wait that merely ends in no-composer (loading until its last
+//     sample), PAGE_SCRIPT and a lone missing upload input do not earn it;
+//   - every page read inside the wait shares the wait's deadline, and a
+//     sample arriving after it is discarded instead of accepted;
 //   - diagnostics carry path / state / wait / reload outcome only, never
 //     page text.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { MusePage, THREAD_URL, formatReadyDiagnostic } from "../lib/muse.js";
+import { MusePage, THREAD_URL, formatReadyDiagnostic, isMuseChatPageUrl } from "../lib/muse.js";
 import { isPageStuck, MuseFailure, FAILURE } from "../lib/pool.js";
 
 const SECRET = "USER-CONVERSATION-TEXT-THAT-MUST-NOT-BE-LOGGED";
@@ -40,18 +46,28 @@ const SECRET = "USER-CONVERSATION-TEXT-THAT-MUST-NOT-BE-LOGGED";
  * for the sign-in check but never logged or stored.
  */
 function fakeHandle(state) {
-  const calls = { navigated: [], cleared: 0 };
+  const calls = { navigated: [], cleared: 0, polls: 0, readTimeouts: [] };
   const handle = {
     closed: false,
-    async js(expression) {
+    async js(expression, options) {
       if (expression.includes("function pageReady")) {
-        state.now += 3_000;
+        calls.readTimeouts.push(options?.timeoutMs);
+        calls.polls += 1;
+        const advance =
+          typeof state.advanceMs === "function"
+            ? state.advanceMs(calls.polls, calls)
+            : (state.advanceMs ?? 3_000);
+        state.now += advance;
+        if (Array.isArray(state.readySamples)) {
+          return state.readySamples[Math.min(calls.polls - 1, state.readySamples.length - 1)];
+        }
         return calls.navigated.length > state.readyAfterNavigations ? "ready" : state.readyState;
       }
       if (expression.includes("function pageSnapshot")) {
+        calls.readTimeouts.push(options?.timeoutMs);
         return {
-          href: THREAD_URL,
-          path: "/thread/new",
+          href: state.href,
+          path: state.path,
           tail: state.tail,
           stop: false,
           users: [],
@@ -68,6 +84,7 @@ function fakeHandle(state) {
     },
     async navigate(url) {
       calls.navigated.push(url);
+      state.now += state.navigateAdvanceMs ?? 0;
     },
   };
   return { handle, calls };
@@ -79,6 +96,8 @@ function stuckPage(t, overrides = {}) {
     readyState: "no-composer",
     readyAfterNavigations: 0,
     tail: SECRET,
+    href: THREAD_URL,
+    path: "/thread/new",
     ...overrides,
   };
   t.mock.method(Date, "now", () => state.now);
@@ -108,6 +127,7 @@ test("waitReady without the pre-send opt-in never reloads", async (t) => {
   assert.equal(result, "no-composer");
   assert.deepEqual(calls.navigated, []);
   assert.equal(page.lastReadyDiagnostic.reloaded, false);
+  assert.equal(page.lastReadyDiagnostic.pageStuck, false, "no reload was attempted, so nothing may be recycled");
 });
 
 test("waitReady does not reload a sign-in wall", async (t) => {
@@ -115,6 +135,70 @@ test("waitReady does not reload a sign-in wall", async (t) => {
   const result = await page.waitReady({ timeoutMs: 45_000, reloadIfStuck: true });
   assert.equal(result, "signed-out");
   assert.deepEqual(calls.navigated, []);
+});
+
+test("an external verification page is left exactly as it is", async (t) => {
+  // Review boundary 1: an identity provider mid-verification has no composer
+  // and its text need not trip the sign-in keywords. Reloading it back to a
+  // new Muse thread would destroy a login the user is completing.
+  const { page, calls, logs } = stuckPage(t, {
+    href: "https://auth.example.test/passkey",
+    path: "/passkey",
+    readyAfterNavigations: 0,
+  });
+  const result = await page.waitReady({ timeoutMs: 45_000, reloadIfStuck: true });
+  assert.equal(result, "no-composer", "the wait simply times out on the foreign page");
+  assert.deepEqual(calls.navigated, [], "no navigation away from the verification page");
+  assert.equal(page.lastReadyDiagnostic.path, "/passkey");
+  assert.equal(page.lastReadyDiagnostic.reloaded, false);
+  assert.equal(page.lastReadyDiagnostic.pageStuck, false, "an unconfirmable page earns no recycle either");
+  assert.ok(!logs.join("\n").includes("强制重新加载"));
+});
+
+test("chat-page confirmation requires the muse.ai origin and a chat path", () => {
+  assert.equal(isMuseChatPageUrl("https://muse.ai/thread/new"), true);
+  assert.equal(isMuseChatPageUrl("https://muse.ai/thread/abc-123"), true);
+  assert.equal(isMuseChatPageUrl("https://muse.ai/"), true, "the main chat");
+  assert.equal(isMuseChatPageUrl("https://muse.ai/login"), false, "same origin, not a chat page");
+  assert.equal(isMuseChatPageUrl("https://auth.example.test/thread/new"), false, "a chat-shaped path elsewhere");
+  assert.equal(isMuseChatPageUrl("https://muse.ai.example.test/thread/new"), false, "a lookalike host");
+  assert.equal(isMuseChatPageUrl("https://user@muse.ai/thread/new"), false);
+  assert.equal(isMuseChatPageUrl(""), false);
+  assert.equal(isMuseChatPageUrl(undefined), false);
+});
+
+test("a page that only reaches no-composer at its last sample is a timeout, not stuck", async (t) => {
+  // Review boundary 2: the page spent its budget loading and produced
+  // no-composer only at the end. Nothing sustained, nothing reloaded —
+  // report the timeout and keep the browser for next time.
+  const { page, calls } = stuckPage(t, {
+    readySamples: ["loading", "loading", "loading", "loading", "loading", "loading", "loading", "no-composer"],
+  });
+  const result = await page.waitReady({ timeoutMs: 25_000, reloadIfStuck: true });
+  assert.equal(result, "no-composer");
+  assert.deepEqual(calls.navigated, [], "a just-loaded page is given room, not an instant reload verdict");
+  assert.equal(page.lastReadyDiagnostic.reloaded, false);
+  assert.equal(page.lastReadyDiagnostic.pageStuck, false);
+});
+
+test("reads after the reload share the wait budget, and a late ready is discarded", async (t) => {
+  // Review boundary 3, the reporter's simulated clock: a 25 s budget, the
+  // reload lands at 22 s, and the next read would answer "ready" at 29 s.
+  // The read must be given only the remaining 3 s, and its late answer must
+  // not be accepted.
+  const { page, calls } = stuckPage(t, {
+    readyAfterNavigations: 0,
+    navigateAdvanceMs: 10_000,
+    advanceMs: (_poll, seen) => (seen.navigated.length > 0 ? 7_000 : 3_000),
+  });
+  const result = await page.waitReady({ timeoutMs: 25_000, reloadIfStuck: true });
+  assert.equal(result, "no-composer", "the ready that arrived at 29 s is outside the 25 s budget");
+  assert.deepEqual(calls.navigated, [THREAD_URL]);
+  assert.ok(calls.readTimeouts.length > 0 && calls.readTimeouts.every((ms) => ms <= 25_000),
+    `no read may fall back to a fresh 30 s clock: ${calls.readTimeouts.join(",")}`);
+  assert.ok(calls.readTimeouts.includes(3_000), "the post-reload read got only the remaining budget");
+  assert.equal(page.lastReadyDiagnostic.pageStuck, false,
+    "the reloaded page had no in-budget sample, so nothing is proven stuck");
 });
 
 test("waitReady gives up after one reload and records metadata only", async (t) => {
@@ -126,9 +210,10 @@ test("waitReady gives up after one reload and records metadata only", async (t) 
   assert.equal(diagnostic.path, "/thread/new");
   assert.equal(diagnostic.state, "no-composer");
   assert.equal(diagnostic.reloaded, true);
+  assert.equal(diagnostic.pageStuck, true, "sustained before the reload and still missing after its grace");
   assert.ok(diagnostic.waitedMs >= 45_000, "the wait duration is recorded");
   const rendered = formatReadyDiagnostic(diagnostic);
-  assert.match(rendered, /path=\/thread\/new state=no-composer waitedMs=\d+ reloaded=true/);
+  assert.match(rendered, /path=\/thread\/new state=no-composer waitedMs=\d+ reloaded=true stuck=true/);
   assert.ok(!rendered.includes(SECRET), "the diagnostic carries no page text");
   assert.ok(!logs.join("\n").includes(SECRET), "the log carries no page text either");
   assert.ok(logs.some((line) => line.includes(rendered)), "the final log line is the metadata diagnostic");

@@ -434,7 +434,14 @@ test("two consecutive tasks: a wedged first page is recycled and the second task
     return true;
   });
   let readyState = "no-composer";
-  f.page("waitReady", async () => readyState);
+  // A wait that proved the full stuck sequence (sustained, reloaded, still
+  // missing) — the only shape allowed to mark the diagnostic pageStuck.
+  f.page("waitReady", async function () {
+    if (readyState === "no-composer") {
+      this.lastReadyDiagnostic = { path: "/thread/new", state: readyState, waitedMs: 45_000, reloaded: true, pageStuck: true };
+    }
+    return readyState;
+  });
   f.page("waitMedia", async () => ({ ...image, threadUrl: "https://muse.ai/thread/recovered", turn: 1 }));
 
   await assert.rejects(f.draw(), { code: "PAGE_NOT_READY" });
@@ -458,7 +465,10 @@ test("a wedged page during quota reading is recycled too", async (t) => {
     closed.push([id, options?.reason]);
     return true;
   });
-  f.page("waitReady", async () => "no-composer");
+  f.page("waitReady", async function () {
+    this.lastReadyDiagnostic = { path: "/thread/new", state: "no-composer", waitedMs: 40_000, reloaded: true, pageStuck: true };
+    return "no-composer";
+  });
   // The quota tool still answers (with whatever it held before); the wedged
   // browser behind it must not be left for the next generation.
   await f.quota();
@@ -505,6 +515,25 @@ test("a PAGE_SCRIPT error and a lone missing upload input do not recycle the bro
     assert.deepEqual(closed, []);
     assert.equal(f.state.sends, 0);
   }
+});
+
+test("a no-composer that was never proven stuck keeps the browser", async (t) => {
+  // Review boundary: a page still loading for most of the wait that only
+  // samples no-composer at the end has pageStuck=false. The task reports the
+  // timeout; recycling waits for sustained + reloaded + still missing.
+  const f = fixture(t);
+  const closed = [];
+  t.mock.method(MuseBrowser.prototype, "close", async (id, options) => {
+    closed.push([id, options?.reason]);
+    return true;
+  });
+  f.page("waitReady", async function () {
+    this.lastReadyDiagnostic = { path: "/thread/new", state: "no-composer", waitedMs: 45_000, reloaded: false, pageStuck: false };
+    return "no-composer";
+  });
+  await assert.rejects(f.draw(), { code: "PAGE_NOT_READY" });
+  assert.deepEqual(closed, []);
+  assert.equal(f.state.sends, 0);
 });
 
 test("a revision on a signed-out account never tries the second account", async (t) => {

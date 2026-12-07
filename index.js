@@ -1142,7 +1142,7 @@ class MuseRuntime {
                 code: "PAGE_NOT_READY",
                 kind: ready === "signed-out" ? FAILURE.SIGNED_OUT : FAILURE.SHARED,
                 stage: "quota",
-                pageStuck: ready === "no-composer",
+                pageStuck: page.lastReadyDiagnostic?.pageStuck === true,
                 diagnosticTail: formatReadyDiagnostic(page.lastReadyDiagnostic),
               },
             );
@@ -1904,7 +1904,7 @@ class MuseRuntime {
             code: "PAGE_NOT_READY",
             kind: FAILURE.SHARED,
             stage: "prepare",
-            pageStuck: ready === "no-composer",
+            pageStuck: page.lastReadyDiagnostic?.pageStuck === true,
             diagnosticTail: formatReadyDiagnostic(page.lastReadyDiagnostic),
           });
         }
@@ -2696,7 +2696,7 @@ class MuseRuntime {
                 code: "PAGE_NOT_READY",
                 kind: FAILURE.SHARED,
                 stage: "probe",
-                pageStuck: ready === "no-composer",
+                pageStuck: page.lastReadyDiagnostic?.pageStuck === true,
                 diagnosticTail: formatReadyDiagnostic(page.lastReadyDiagnostic),
               });
             }
