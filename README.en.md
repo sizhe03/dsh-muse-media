@@ -120,6 +120,12 @@ If the record says **Preview only**, its download is the preview. Open the origi
 
 Both generation tools accept a complete `prompt`. To reuse a brief verbatim from the current DSH chat, supply its exact opening and closing excerpts, including punctuation, in `promptSource`. Put additional instructions in `promptAmendment`. A missing or ambiguous range stops the call before task creation.
 
+## Contributor acknowledgements
+
+<a href="https://github.com/xmiao76"><img src="https://avatars.githubusercontent.com/u/15522278?v=4&amp;s=96" width="48" height="48" alt="xmiao76"></a>
+
+Thanks to [@xmiao76](https://github.com/xmiao76) for tracing a series of failed generations to a stuck Muse page, contributing a fix that lets later tasks recover, and adding regression tests for navigation timeouts. [Issue #1](https://github.com/sizhe03/dsh-muse-media/issues/1) · [Pull request #2](https://github.com/sizhe03/dsh-muse-media/pull/2)
+
 ## Help and feedback
 
 For a small image, a refusal, a region restriction, or an unknown outcome after sending, look up the symptom in [Troubleshooting](docs/TROUBLESHOOTING.md#english). When reporting a bug, include the steps, what happened, and your plugin and DSH versions. For questions and feature ideas, use [Discussions](https://github.com/sizhe03/dsh-muse-media/discussions).

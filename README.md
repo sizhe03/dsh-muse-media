@@ -120,6 +120,12 @@ https://raw.githubusercontent.com/sizhe03/dsh-muse-media/main/market-index.json
 
 图片和视频工具都接受完整的 `prompt`。需要逐字使用当前 DSH 聊天里的原文时，可用 `promptSource` 指定含首尾标点的起止短句，新增要求写入 `promptAmendment`。如果范围缺失或有多处匹配，插件会在创建任务前要求修正。
 
+## 贡献者致谢
+
+<a href="https://github.com/xmiao76"><img src="https://avatars.githubusercontent.com/u/15522278?v=4&amp;s=96" width="48" height="48" alt="xmiao76"></a>
+
+感谢 [@xmiao76](https://github.com/xmiao76) 查明了 Muse 页面卡死后，后续生成任务为什么也会接连失败，并提交了页面自动恢复的修复和导航超时的回归测试。[问题 #1](https://github.com/sizhe03/dsh-muse-media/issues/1) · [修复 #2](https://github.com/sizhe03/dsh-muse-media/pull/2)
+
 ## 帮助与反馈
 
 尺寸偏小、内容被拒、账号所在地区无法生成视频，或发送后结果未知时，先按现象查[排查指南](docs/TROUBLESHOOTING.md#中文)。报告故障时请附上操作步骤、实际结果，以及插件和 DSH 的版本。使用疑问和功能建议可发到 [Discussions](https://github.com/sizhe03/dsh-muse-media/discussions)。
