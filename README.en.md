@@ -55,6 +55,18 @@ Add this URL to the DSH plugin market’s index list, refresh it, then search fo
 https://raw.githubusercontent.com/sizhe03/dsh-muse-media/main/market-index.json
 ```
 
+## Request several images in one round
+
+State the number of rounds, images per round and call limit in the same DSH message. Try this example for a set of game icons.
+
+> Use Muse to design game icons. Run 3 rounds, 4 images per round, at most one generation call per round. Do not generate replacements for missing images.
+>
+> Use carved wood in round 1, enamel in round 2 and pixel art in round 3. In every round draw A) a key, B) a chest, C) a potion bottle and D) a compass. Give each item its own image. No grids.
+
+This request allows **up to 3 generation calls**. Run the rounds in order, with A through D together in one prompt per round. Never split them into parallel calls. Each round can request 1 to 4 images. Muse may return fewer. If only one image comes back in the first round, keep it, report 1/4 and move to round 2.
+
+The plugin uses the current DSH user message and round number to block duplicate submissions. It cannot recognize every phrasing. Keep the explicit call limit and instructions for missing images in your request.
+
 ## Continue an image or video
 
 After generating portrait 10, ask “Keep the person and the afternoon light. Replace the drawings on the glass with white handwritten lettering.” **Automatic** opens a fresh Muse conversation for new work and returns to the original account and conversation for edits.
@@ -68,6 +80,8 @@ To revisit an older project, select **Muse** beside the DSH composer and search 
 ## Find the saved file
 
 Go to **Settings → Muse → History**, find the work, and select **Show in folder**. Windows selects that exact file in Explorer. You can also download the image or video from its record, or expand the record to see its full path.
+
+**Some images missing from a delivered task?** Expand the entry and select **Check for more images**. You can also ask DSH to “Retrieve the images from task `<taskId>` without generating anything.” Use the task ID from the generation receipt. The plugin keeps the local files and tries to retrieve images from the same turn in the original account and conversation. For older tasks without a conversation URL or message ID, only local files may be available.
 
 If the record says **Preview only**, its download is the preview. Open the original Muse conversation from the record to look for the full-size download without spending another generation credit. For older records without a link, use the conversation history on Muse.
 
@@ -114,9 +128,12 @@ If the record says **Preview only**, its download is the preview. Open the origi
 
 | Tool | Use |
 | --- | --- |
-| `muse_draw_image` | Generate from text or supply up to 10 references via `image`. Local paths, `file://`, data URLs, and chat attachment IDs (`attachmentId`) are supported. |
+| `muse_draw_image` | Submit one round. For multiple images, set `expectedCount` to the target count (1 to 4). For multiple rounds, set `roundIndex` to the round number (a positive integer starting at 1). |
+| `muse_read_images` | Accepts only the `taskId` of a delivered image task. Retrieves existing images without starting a generation or edit. |
 | `muse_draw_video` | Describe duration, camera and motion. To start from a particular frame, pass it as the first reference image. |
 | `muse_quota` | Read the Muse plan, weekly usage, next reset, and extra allowance. |
+
+For the game icons above, DSH should call `muse_draw_image` with `roundIndex` set to `1`, `2` and `3` in order, passing `expectedCount: 4` each time. Supply reference images separately via `image`. Image generation accepts up to 10 references as local paths, `file://` URLs, data URLs or chat attachment IDs (`attachmentId`).
 
 Both generation tools accept a complete `prompt`. To reuse a brief verbatim from the current DSH chat, supply its exact opening and closing excerpts, including punctuation, in `promptSource`. Put additional instructions in `promptAmendment`. A missing or ambiguous range stops the call before task creation.
 

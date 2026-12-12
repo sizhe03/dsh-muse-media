@@ -25,7 +25,7 @@ test("every ready-state value maps to a sentence", () => {
   }
 });
 
-test("a late gallery in one presentation yields all four originals in order and excludes other turns and posters", async t => {
+test("a late gallery spans visible replies but excludes hidden siblings, other turns and posters", async t => {
   if (!handle) return t.skip("no Chrome on this machine");
   await run("<body><main></main></body>", pageSnapshot);
   const url = "https://muse.ai/thread/gallery";
@@ -39,22 +39,128 @@ test("a late gallery in one presentation yields all four originals in order and 
   const gallery = (indices, type = "image") => `<div data-testid="hatch-chat-attachment-presentation-${type}">` +
     indices.map(i => `<img src="${pics[i]}">`).join("") + "</div>";
   const user = id => `<div data-message-item data-message-role="user" data-message-id="${id}">${gallery([6])}</div>`;
+  const reply = (id, content) => `<section data-message-item data-message-role="assistant" data-message-id="${id}">${content}</section>`;
   let polls = 0;
   t.mock.method(page, "snapshot", async deadline => {
     polls++;
-    const visible = polls < 3 ? [0] : polls === 3 ? [0, 8] : [0, 1, 2, 3];
+    const visible = polls < 6 ? [0] : polls === 6 ? [0, 8] : [0, 1, 2];
     const html = user("old") + gallery([4]) + user("target") +
-      '<section data-message-item data-message-role="assistant">' + gallery(visible) +
-      gallery([7], "video") + gallery([0]) + "</section>" + user("later") + gallery([5]);
+      '<div style="display:contents">' + reply("visible", gallery(visible) + gallery([7], "video") + gallery([0])) + "</div>" +
+      (polls > 6 ? reply("more", gallery([3])) : "") +
+      '<div hidden>' + reply("other", gallery([4])) + "</div>" +
+      reply("other-image", gallery([5]).replace("<img ", "<img hidden ")) +
+      '<div style="display:none">' + reply("other-css", gallery([5])) + "</div>" +
+      (polls > 3 ? '<div aria-hidden="true">' + reply("other-late", "额度不足" + gallery([6])) + "</div>" : "") +
+      user("later") + gallery([5]);
     await handle.js(`document.querySelector("main").innerHTML=${JSON.stringify(html)};
       Promise.all([...document.images].map(img => img.decode()))`);
     return { ...await read(deadline), href: url };
   });
   const media = await page.waitMedia({ users: [], agents: [], attachments: [] }, {
-    kind: "image", savedRound: { threadUrl: url, messageId: "target", turn: 2 }, deadline: Date.now() + 8500,
+    kind: "image", expectedCount: 4, savedRound: { threadUrl: url, messageId: "target", turn: 2 }, deadline: Date.now() + 12_000,
   });
   assert.deepEqual(media.outputs.map(item => item.width), [700, 710, 720, 730]);
+  assert.equal(media.incomplete, false);
   assert.ok(media.outputs.every(item => item.messageId === "target" && item.turn === 2 && !item.previewOnly));
+});
+
+test("a gallery target gives late images bounded time without resending, discarding or inventing slots", async t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_000 });
+  const read = async (expectedCount, budget, moreAt = Infinity) => {
+    const page = new MusePage({ closed: false });
+    let polls = 0;
+    t.mock.method(page, "snapshot", async () => ({
+      users: [{ index: 0 }], agents: [], stop: false,
+      attachments: (++polls < moreAt ? ["A"] : ["A", "B"]).map(image => ({
+        image, video: "", testId: "image", width: 900, height: 900, userIndex: 0,
+      })),
+    }));
+    t.mock.method(page, "sendOnce", () => assert.fail("a missing image cannot trigger a send"));
+    const fetch = t.mock.method(page, "fetchMedia", async src => ({ bytes: Buffer.from(src), mime: "image/png" }));
+    const start = Date.now();
+    const result = page.waitMedia({ users: [], agents: [], attachments: [] },
+      { kind: "image", expectedCount, deadline: start + budget });
+    let elapsed;
+    const done = result.then(media => { elapsed = Date.now() - start; return media; });
+    while (elapsed === undefined && Date.now() <= start + budget) {
+      await new Promise(setImmediate);
+      t.mock.timers.tick(700);
+    }
+    const media = await done;
+    assert.equal(fetch.mock.callCount(), media.outputs.length);
+    return { elapsed, count: media.outputs.length, incomplete: media.incomplete };
+  };
+  const partial = await read(4, 60_000);
+  assert.equal(partial.count, 1);
+  assert.equal(partial.incomplete, true);
+  assert.ok(partial.elapsed >= 12_000 && partial.elapsed < 16_000);
+  assert.deepEqual(await read(4, 2_100), { elapsed: 2_100, count: 1, incomplete: true });
+  assert.deepEqual(await read(1, 60_000), { elapsed: 1_400, count: 1, incomplete: false });
+  assert.equal((await read(1, 60_000, 1)).count, 2);
+  assert.equal((await read(undefined, 60_000, 5)).count, 2);
+});
+
+test("006-C a saved gallery cannot be replaced by a sibling that shares only its first reply", async t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_000 });
+  const page = new MusePage({ closed: false });
+  const threadUrl = "https://muse.ai/thread/same-request";
+  const savedRound = { threadUrl, messageId: "user", turn: 2, replyIds: ["shared", "target"] };
+  let polls = 0;
+  t.mock.method(page, "snapshot", async () => {
+    const other = ++polls <= 4;
+    return {
+      href: threadUrl, users: [{ index: 0, id: "prior" }, { index: 2, id: "user" }],
+      agents: [], stop: false,
+      attachments: ["A", "B", "C", "D"].map((letter, i) => ({
+        image: other && i ? "foreign-" + letter : letter,
+        replyId: i === 0 ? "shared" : other ? "other" : "target",
+        testId: "image", userIndex: 2, width: 800, height: 900,
+      })),
+    };
+  });
+  const fetch = t.mock.method(page, "fetchMedia", async source => ({ bytes: Buffer.from(source), mime: "image/png" }));
+  const result = page.waitMedia({ users: [], agents: [], attachments: [] },
+    { kind: "image", expectedCount: 4, deadline: Date.now() + 9_000, savedRound });
+  for (let i = 0; i < 14; i++) {
+    await new Promise(setImmediate);
+    t.mock.timers.tick(700);
+  }
+  const media = await result;
+  assert.deepEqual(fetch.mock.calls.map(call => call.arguments[0]), [..."ABCD"]);
+  assert.deepEqual(media.replyIds, savedRound.replyIds);
+  assert.equal(media.incomplete, false);
+});
+
+test("006-C a failed fourth download keeps its reply identity when a fork shares the first three", async t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_000 });
+  const round = { threadUrl: "https://muse.ai/thread/partial", messageId: "user", turn: 1 };
+  const read = async (savedRound, recovery = false) => {
+    const page = new MusePage({ closed: false });
+    let polls = 0;
+    t.mock.method(page, "snapshot", async () => ({
+      href: round.threadUrl, users: [{ index: 0, id: "user" }], agents: [], stop: false,
+      // Switch immediately after the first failed download, then switch again
+      // on reopening the thread. Neither read may fetch the sibling's D.
+      attachments: ["A", "B", "C", ++polls <= 4 && (recovery || polls > 2) ? "foreign" : "D"].map(image => ({
+        image, replyId: "reply-" + image, testId: "image", userIndex: 0, width: 900, height: 900,
+      })),
+    }));
+    const fetch = t.mock.method(page, "fetchMedia", async source =>
+      source === "D" && !recovery ? undefined : { bytes: Buffer.from(source), mime: "image/png" });
+    const result = page.waitMedia({ users: [], agents: [], attachments: [] },
+      { kind: "image", expectedCount: 4, deadline: Date.now() + 9_000, savedRound });
+    for (let i = 0; i < 14; i++) {
+      await new Promise(setImmediate);
+      t.mock.timers.tick(700);
+    }
+    assert.ok(!fetch.mock.calls.some(call => call.arguments[0] === "foreign"));
+    return result;
+  };
+  const first = await read(round);
+  assert.deepEqual(first.outputs.map(item => item.bytes?.toString()), ["A", "B", "C", undefined]);
+  const recovered = await read({ ...round, replyIds: first.replyIds }, true);
+  assert.deepEqual(recovered.outputs.map(item => item.bytes?.toString()), [..."ABCD"]);
+  assert.deepEqual(first.replyIds, ["reply-A", "reply-B", "reply-C", "reply-D"]);
 });
 
 test("an unreadable gallery member leaves its slot while its siblings are delivered", async t => {
@@ -259,6 +365,8 @@ test("a fresh draft changing IDs delivers the original from its own lightbox", a
     <div data-testid="hatch-chat-attachment-presentation-image"><button data-pel-click="chat_media_click" onclick="window.wrong=true"><img></button></div>
     </section><section data-message-item data-message-role="assistant">
     <div data-testid="hatch-chat-attachment-presentation-image"><button data-pel-click="chat_media_click" id="output"><img></button></div>
+    </section><section data-message-item data-message-role="assistant" hidden>
+    <div data-testid="hatch-chat-attachment-presentation-image"><button data-pel-click="chat_media_click" onclick="window.wrong=true"><img></button></div>
     </section></main><script>function png(size){const c=document.createElement("canvas");c.width=size;c.height=size;return c.toDataURL()}
     const thumb=png(498); for(const img of document.images)img.src=thumb;
     window.original=png(900);

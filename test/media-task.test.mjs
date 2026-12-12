@@ -29,7 +29,14 @@ function fixture(t, config = {}, accounts = [{ id: "acc-01", label: "Studio", st
     agents: state.sends && state.reply ? [{ index: 1, text: state.reply }] : [],
     attachments: [], tail: "", users: state.sends ? [{ index: 0, id: "submitted", text: state.prompt }] : [],
   });
-  const page = (name, fn) => t.mock.method(MusePage.prototype, name, fn);
+  // Stacking prototype mocks can leave the earlier mock installed after
+  // teardown. Replace the implementation of one mock per method instead.
+  const methods = new Map();
+  const page = (name, fn) => {
+    if (methods.has(name)) methods.get(name).mock.mockImplementation(fn);
+    else methods.set(name, t.mock.method(MusePage.prototype, name, fn));
+    return methods.get(name);
+  };
   t.mock.method(MuseBrowser.prototype, "withPage", async (_account, _options, fn) => fn({ closed: false }));
   t.mock.method(MuseBrowser.prototype, "isRunning", () => true);
   page("snapshot", snapshot);
@@ -83,6 +90,13 @@ function fixture(t, config = {}, accounts = [{ id: "acc-01", label: "Studio", st
   });
   return {
     state, root, page, registry, attachments: services.attachments,
+    async restart() {
+      await nextTurn();
+      for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+      registry.clear();
+      routes.clear();
+      apply(ctx, configValues);
+    },
     async attach(id, bytes) {
       const path = "/plugins/dsh-muse-media/task-file";
       const req = Readable.from([bytes]);
@@ -109,6 +123,153 @@ function fixture(t, config = {}, accounts = [{ id: "acc-01", label: "Studio", st
 }
 
 const image = { bytes: Buffer.from("offline result"), mime: "image/png", kind: "image" };
+
+// DSH can append the first tool result before executing its siblings. All
+// image calls still belong to the same assistant message in the transcript.
+function batchCall(roundIndex, { branch = "main", user = "order-1", callId = branch + roundIndex, count = 1 } = {}) {
+  const args = { prompt: "轮次 " + roundIndex + "：A 猫、B 兔、C 熊、D 鹿", expectedCount: 4, roundIndex };
+  const messages = [
+    { id: user, role: "user", source: { kind: "user" }, content: [
+      { type: "text", text: "连续执行以下三轮生成，每轮 4 张独立图片。三轮均执行，每轮最多一次正式生成调用。" },
+    ] },
+    { role: "assistant", content: Array.from({ length: count }, (_, i) => ({
+      type: "tool-call", name: "muse_draw_image", id: i ? callId + i : callId,
+    })) },
+  ];
+  const exec = { callId, rootCallId: callId, agent: { session: { id: branch, deriveMessages: () => messages } } };
+  return [args, exec];
+}
+
+for (const counts of [[4, 4, 4], [1, 4, 4]]) {
+  test("006-C three rounds submit only three prompts and deliver " + counts.join("/") + " in order", async t => {
+    const f = fixture(t);
+    const tool = f.registry.get("muse_draw_image");
+    const ref = join(f.root, "ref.png");
+    writeFileSync(ref, "reference");
+    f.page("attachFiles", async files => {
+      assert.deepEqual(files.map(p => readFileSync(p, "utf8")), ["reference"]);
+      return { attached: 1 };
+    });
+    f.page("roundUserAttachments", async () => ({ count: 1 }));
+    f.page("waitMedia", async (_, opts) => {
+      assert.equal(opts.expectedCount, 4);
+      assert.match(opts.expectedPrompt, /A 猫、B 兔、C 熊、D 鹿.*一次生成 4 张独立图片/s);
+      const outputs = [..."ABCD"].slice(0, counts[f.state.sends - 1]).map(letter =>
+        ({ ...image, bytes: Buffer.from(f.state.sends + letter) }));
+      return { ...outputs[0], outputs, messageId: "u" + f.state.sends, turn: 1,
+        threadUrl: "https://muse.ai/thread/" + f.state.sends, replyIds: ["r" + f.state.sends] };
+    });
+    f.attachments.saveImage = async ({ data }) => ({ attachmentId: data.toString() });
+    for (const [i, count] of counts.entries()) {
+      const [args, exec] = batchCall(i + 1);
+      const result = await tool.execute({ ...args, image: ref }, exec);
+      const blocks = tool.output.render({}, result);
+      assert.deepEqual([result.outputCount, result.originalCount, result.attachmentPreviewCount,
+        result.attachmentCount, result.expectedCount, result.roundIndex, result.incomplete],
+        [count, count, count, 1, 4, i + 1, count !== 4]);
+      assert.ok(blocks[0].text.includes(count + "/4"));
+      const expected = [..."ABCD"].slice(0, count).map(letter => (i + 1) + letter);
+      assert.deepEqual(blocks.filter(b => b.type === "image").map(b => b.attachment.attachmentId), expected);
+      assert.deepEqual(result.outputs.map(o => readFileSync(o.path, "utf8")), expected);
+      const row = f.tasks().find(task => task.id === result.taskId);
+      assert.deepEqual([row.references, row.expectedCount, row.roundIndex, row.replyIds, !!row.incomplete],
+        [["ref.png"], 4, i + 1, ["r" + (i + 1)], count !== 4]);
+    }
+    await assert.rejects(tool.execute(...batchCall(4)), { code: "INVALID_ARGS" });
+    assert.equal(f.state.sends, 3);
+    assert.equal(f.tasks().length, 3);
+  });
+}
+
+test("006-C split calls stop before task creation; a fork, concurrency and restart cannot re-spend a round", async t => {
+  const f = fixture(t);
+  const draw = (...args) => f.registry.get("muse_draw_image").execute(...args);
+  const duplicate = { code: "DUPLICATE_IMAGE_REQUEST" };
+  for (let i = 1; i <= 3; i++) {
+    await assert.rejects(draw(...batchCall(i, { count: 4 })), { code: "INVALID_ARGS" });
+  }
+  assert.equal(f.state.sends, 0);
+  assert.equal(f.tasks().length, 0);
+  f.page("waitMedia", async () => image);
+  const first = draw(...batchCall(1));
+  await assert.rejects(draw(...batchCall(1, { branch: "fork" })), duplicate);
+  await first;
+  await assert.rejects(draw(...batchCall(1, { callId: "new-attempt" })), duplicate);
+  await f.restart();
+  await assert.rejects(draw(...batchCall(1, { branch: "new-fork" })), duplicate);
+  assert.equal(f.tasks().length, 1);
+  // A receipt still protects a round after the bounded journal has rolled it out.
+  writeFileSync(join(f.root, "tasks.json"), JSON.stringify({ version: 1, tasks: [] }));
+  await f.restart();
+  await assert.rejects(draw(...batchCall(1, { branch: "late-fork" })), duplicate);
+  assert.equal(f.state.sends, 1);
+  await draw(...batchCall(1, { user: "second-order" }));
+  assert.equal(f.state.sends, 2);
+});
+
+for (const stage of ["click", "transport", "malformed", "delivery", "media"]) {
+  test("006-C a lost " + stage + " response survives restart as unknown without another send", async t => {
+    const f = fixture(t);
+    const draw = (...args) => f.registry.get("muse_draw_image").execute(...args);
+    if (["click", "transport", "malformed"].includes(stage)) f.page("sendOnce", async () => {
+      f.state.sends++;
+      if (stage === "transport") throw new Error("transport closed after dispatch");
+      if (stage === "malformed") return {};
+      return { fired: true, unconfirmed: true };
+    });
+    if (stage === "delivery") f.page("waitDelivery", async () => { throw new Error("delivery interrupted"); });
+    f.page("waitMedia", async () => { throw new Error("timeout"); });
+    await assert.rejects(draw(...batchCall(1)), { code: "OUTCOME_UNKNOWN" });
+    await f.restart();
+    await assert.rejects(draw(...batchCall(1, { branch: "fork" })), { code: "DUPLICATE_IMAGE_REQUEST" });
+    assert.deepEqual(f.tasks().map(task => task.state), ["unknown"]);
+    assert.equal(f.state.sends, 1);
+  });
+}
+
+test("006-C input rejection or a confirmed non-click does not consume the round", async t => {
+  const f = fixture(t);
+  const draw = (...args) => f.registry.get("muse_draw_image").execute(...args);
+  const [args, exec] = batchCall(1);
+  await assert.rejects(draw({ ...args, image: join(f.root, "missing.png") }, exec));
+  f.page("sendOnce", async () => ({ fired: false, reason: "prompt-mismatch" }));
+  await assert.rejects(draw(args, exec), { code: "SEND_NOT_FIRED" });
+  assert.equal(f.tasks()[0].sendAttemptedAt, undefined);
+  await f.restart();
+  f.page("sendOnce", async () => { f.state.sends++; return { fired: true }; });
+  f.page("waitMedia", async () => image);
+  await draw(args, exec);
+  assert.equal(f.state.sends, 1);
+});
+
+test("006-C read-images preserves old paths across restart and never resubmits, even if the remote is unavailable", async t => {
+  const f = fixture(t);
+  const anchor = { threadUrl: "https://muse.ai/thread/history", messageId: "user", turn: 1, replyIds: ["reply"] };
+  const outputs = [..."ABCD"].map(letter => ({ ...image, bytes: Buffer.from(letter) }));
+  f.page("waitMedia", async (_, opts) => {
+    assert.equal(opts.expectedCount, 4);
+    if (opts.savedRound) assert.deepEqual(opts.savedRound, anchor);
+    return { ...outputs[0], ...anchor, outputs: opts.savedRound ? outputs :
+      [outputs[0], { error: "B missing" }, outputs[2], outputs[3]] };
+  });
+  f.page("openThread", async ({ url }) => assert.equal(url, anchor.threadUrl));
+  const first = await f.registry.get("muse_draw_image").execute(...batchCall(1));
+  assert.equal(first.outputCount, 3);
+  const read = taskId => f.registry.get("muse_read_images").execute({ taskId });
+  await f.restart();
+  const restored = await read(first.taskId);
+  assert.deepEqual([restored.added, restored.outputCount, restored.attachmentPreviewCount, restored.incomplete], [1, 4, 4, false]);
+  assert.deepEqual(restored.outputs.map(row => readFileSync(row.path, "utf8")), [..."ABCD"]);
+  for (const i of [0, 2, 3]) assert.equal(restored.outputs[i].path, first.outputs[i].path);
+  assert.equal((await read(first.taskId)).added, 0);
+  f.page("openThread", async () => { throw new Error("offline"); });
+  const local = await read(first.taskId);
+  assert.deepEqual(local.outputs, restored.outputs);
+  assert.ok(local.warning);
+  await assert.rejects(read("missing"), { code: "INVALID_ARGS" });
+  assert.equal(readdirSync(join(f.root, "media")).length, 4);
+  assert.equal(f.state.sends, 1);
+});
 
 test("four pictures from a single Muse turn yield four ordered chat attachments and four durable paths", async t => {
   const f = fixture(t);

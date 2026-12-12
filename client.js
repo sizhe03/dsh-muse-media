@@ -1262,7 +1262,10 @@ window.__ModuleLoader__.load({
       if (Number.isFinite(task.quotaBefore) && Number.isFinite(task.quotaAfter)) {
         details.push([t("settings.weeklyReadings"), task.quotaBefore + "% → " + task.quotaAfter + "%"]);
       }
-      if (gallery) meta.unshift(task.outputs.filter(item => item.media).length + "/" + task.outputs.length);
+      if (gallery || (task.state === "delivered" && task.expectedCount > 1)) {
+        const saved = task.outputs?.filter(item => item.media).length ?? (task.media ? 1 : 0);
+        meta.unshift(saved + "/" + Math.max(task.outputs?.length ?? 0, task.expectedCount ?? 0));
+      }
       if (!gallery && task.filePath) details.push([t("settings.filePath"), task.filePath]);
       if (task.references?.length) details.push([t("settings.refs"), task.references.join("、")]);
       if (task.resolvedBy) meta.push(t(task.resolvedBy === "local" ? "settings.fromLocal" : "settings.fromMuse"));

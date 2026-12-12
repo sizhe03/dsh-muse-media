@@ -1,7 +1,7 @@
 /**
  * Host half of `dsh-muse-media`.
  *
- * Three agent tools, four loopback-scoped routes, one single-flight queue, and
+ * Four agent tools, four loopback-scoped routes, one single-flight queue, and
  * the G5 send boundary. Everything the plugin owns lives under
  * `<DSH_HOME>/muse-media/`: one browser profile per account, the account index,
  * the task journal and the generated media.
@@ -58,9 +58,11 @@ const VERSION = (() => {
 })();
 
 import { imageTool, videoTool, quotaTool, MAX_IMAGE_REFERENCES, MAX_VIDEO_REFERENCES } from "./lib/tools.js";
+import { ImageRequests } from "./lib/image-request.js";
+import { readImagesTool } from "./lib/read-images.js";
 import { asRecord, nonEmpty } from "./lib/values.js";
 import { MuseBrowser, MusePaths, locateChrome } from "./lib/browser.js";
-import { MusePage, THREAD_URL, isPromptComplete, museThreadUrl, formatReadyDiagnostic } from "./lib/muse.js";
+import { MusePage, THREAD_URL, imagePixelSize, isPromptComplete, museThreadUrl, formatReadyDiagnostic } from "./lib/muse.js";
 import { canTraceFreshTask, importTaskFile, legacyThreadUrl, LEGACY_INDEPENDENT_HINT, needsFollowUp, visitTaskThread } from "./lib/recovery.js";
 import { MAIN_CHAT, SIDE_CHAT_RULE, VIDEO_RULE, findVideoRequest, ruleMessage, readRuleReply, readyRuleChat } from "./lib/memory-rule.js";
 import { AccountStore, TaskStore, ThreadLibrary, ACCOUNT_STATUS, TASK_STATE } from "./lib/store.js";
@@ -366,6 +368,7 @@ class MuseRuntime {
   #queue = Promise.resolve();
   #queueBusy = undefined;
   #activeRefDirs = new Set();
+  #imageRequests;
   #quotaCache = new Map();
   #quotaInFlight = new Map();
   /**
@@ -386,6 +389,7 @@ class MuseRuntime {
     const config = getConfig() ?? {};
     this.#paths = new MusePaths(resolveHome(config)).ensure();
     this.#accounts = new AccountStore(this.#paths.stateFile).load();
+    this.#imageRequests = new ImageRequests(this.#paths.root);
     this.#tasks = new TaskStore(this.#paths.tasksFile).load();
     this.#threads = new ThreadLibrary(join(this.#paths.root, "threads.json"));
     let changed = false;
@@ -699,6 +703,42 @@ class MuseRuntime {
       Boolean(task.messageId && museThreadUrl(task.threadUrl) && this.#accounts.get(task.accountId));
   }
 
+  // Resolve only a recorded delivery. Do not turn a failed lookup into a new
+  // prompt, revision, account switch, or a scan of an unrelated conversation.
+  async readImages(taskId) {
+    let task = this.#tasks.recent().find(row => row.id === taskId);
+    if (task?.kind !== "image" || task.state !== TASK_STATE.DELIVERED) {
+      throw new MuseFailure("最近记录中没有这个已交付的生图任务。未发送请求，请核对 taskId 或在生成记录中处理。", {
+        code: "INVALID_ARGS", kind: FAILURE.INVALID,
+      });
+    }
+    let added = 0, warning;
+    if (this.#canRescan(task)) {
+      try {
+        ({ added } = await this.followUp(taskId, "rescan-images"));
+        task = this.#tasks.get(taskId) ?? task;
+      } catch (error) {
+        warning = "未能补取本轮图片，仅返回已有文件。" + error.message;
+      }
+    } else {
+      warning = "原账号或对话标识不可用，仅返回已有文件。";
+    }
+    const outputs = (task.outputs ?? [{ path: task.media, previewOnly: task.previewOnly }]).map(item => {
+      if (!item.path) return { error: item.error || "未取回此图。" };
+      const path = join(this.mediaDir(), basename(item.path));
+      try {
+        const mime = MIME_BY_EXT[extname(path).toLowerCase()];
+        const stat = lstatSync(path);
+        if (!stat.isFile() || !stat.size || !mime?.startsWith("image/")) throw new Error();
+        const size = item.width && item.height ? item : imagePixelSize(readFileSync(path));
+        return { path, mime, bytes: stat.size, width: size?.width, height: size?.height, previewOnly: Boolean(item.previewOnly) };
+      } catch {
+        return { error: "本地图片已丢失或无法读取。" };
+      }
+    });
+    return { taskId, outputs, expectedCount: task.expectedCount, incomplete: task.incomplete, added, warning };
+  }
+
   async followUp(taskId, action, stream) {
     const task = this.#tasks.recent().find(row => row.id === taskId);
     const missing = this.#missingDeliveredFile(task);
@@ -774,7 +814,9 @@ class MuseRuntime {
           stored = this.#storeImages(media, task, created);
           file = stored.path;
         }
-        delivered = this.#tasks.update(taskId, { state: TASK_STATE.DELIVERED, media: file, incomplete: media?.incomplete,
+        delivered = this.#tasks.update(taskId, { state: TASK_STATE.DELIVERED, media: file,
+          replyIds: media?.replyIds ?? task.replyIds,
+          incomplete: media?.incomplete || (task.expectedCount > (stored?.outputs?.filter(item => item.path && !item.previewOnly).length ?? 1)),
           outputs: stored?.outputs, previewOnly: stored?.previewOnly ?? media?.previewOnly,
           turn: task.turn ?? media?.turn,
           resolvedBy: media ? "muse" : "local" });
@@ -1482,7 +1524,7 @@ class MuseRuntime {
    * whole attempt; the journal is written before the send, and every exit that
    * left a request possibly in flight records `unknown` and forbids a retry.
    */
-  async runMediaTask({ kind, prompt, references, continueFromTaskId, sessionId, account }) {
+  async runMediaTask({ kind, prompt, references, continueFromTaskId, sessionId, account, expectedCount, roundIndex, requestKey }) {
     const config = this.settings();
     if (typeof prompt !== "string" || prompt.trim() === "") {
       throw new MuseFailure("prompt 必填，且必须是非空字符串。", {
@@ -1566,10 +1608,12 @@ class MuseRuntime {
 
     const id = TaskStore.newId();
     const refDir = join(this.mediaDir(), `refs-${id}`);
+    const request = { id, expectedCount, roundIndex, requestKey };
+    this.#imageRequests.reserve(request, this.#tasks);
     const ready = this.materializeReferences(references, refDir).then(inputs => ({
       inputs,
       task: this.#tasks.create({
-        id,
+        ...request,
         kind,
         accountId: chosen.id,
         accountLabel: chosen.label,
@@ -1621,6 +1665,10 @@ class MuseRuntime {
       const [, result] = await Promise.all([ready, execution]);
       return result;
     } finally {
+      if (requestKey) {
+        try { this.#imageRequests.finish(request, this.#tasks.get(id)); }
+        catch (error) { this.#log(`任务 ${id} 未能释放未发送的轮次：${error}`); }
+      }
       if (this.#activeRefDirs.delete(refDir)) {
         try { rmSync(refDir, { recursive: true, force: true }); }
         catch (error) { this.#log(`无法清理任务 ${id} 的临时参考图：${error}`); }
@@ -2016,6 +2064,7 @@ class MuseRuntime {
         }
 
         // ---- send boundary (G5): journal first, then exactly one action ----
+        this.#imageRequests.mark(task, this.#tasks);
         this.#tasks.update(task.id, {
           state: TASK_STATE.POSSIBLY_SENT,
           accountId: account.id,
@@ -2032,7 +2081,20 @@ class MuseRuntime {
           });
         }
 
-        const send = await page.sendOnce({ expectedPrompt: outgoing, revision });
+        // After the journal boundary, only an explicit negative acknowledgement
+        // proves there was no submit. A thrown or malformed transport reply must
+        // never free the round or invite a second send.
+        const unknownReceipt = cause => new MuseFailure(
+          `任务 ${task.id} · ${account.label} · 结果未知（未收到有效发送回执）。请先核实原对话，不要重发。`,
+          { code: "OUTCOME_UNKNOWN", kind: FAILURE.TIMEOUT, stage: "send", cause },
+        );
+        let send;
+        try {
+          send = await page.sendOnce({ expectedPrompt: outgoing, revision });
+        } catch (error) {
+          throw unknownReceipt(error);
+        }
+        if (typeof send?.fired !== "boolean") throw unknownReceipt();
         if (!send.fired) {
           const note = send.reason === "prompt-mismatch"
             ? "Muse 输入框正文与本次工具提示词不一致，已停止发送。"
@@ -2040,6 +2102,7 @@ class MuseRuntime {
           this.#tasks.update(task.id, {
             state: TASK_STATE.FAILED,
             note,
+            sendAttemptedAt: undefined,
           });
           throw new MuseFailure(note, {
             code: "SEND_NOT_FIRED",
@@ -2081,11 +2144,17 @@ class MuseRuntime {
 
         // From here on the request may already be upstream. Every exit lands on
         // `UNKNOWN`, never `FAILED` (G5, A16).
-        const delivery = await page.waitDelivery(baseline, {
-          revision, expectedPrompt: outgoing,
-          warnMs: config.deliveryWarnSeconds * 1000,
-          unknownMs: config.deliveryUnknownSeconds * 1000,
-        });
+        let delivery;
+        try {
+          delivery = await page.waitDelivery(baseline, {
+            revision, expectedPrompt: outgoing,
+            warnMs: config.deliveryWarnSeconds * 1000,
+            unknownMs: config.deliveryUnknownSeconds * 1000,
+          });
+        } catch (error) {
+          throw unknownReceipt(error);
+        }
+        if (!delivery || (!delivery.evidence && !delivery.unknown)) throw unknownReceipt();
 
         if (delivery.unknown === true) {
           const residue = delivery.residue === "" ? "输入框为空" : `输入框残留 ${delivery.residue}`;
@@ -2169,7 +2238,7 @@ class MuseRuntime {
            * reported `unknown` at ~300 s with the result still upstream.
            */
           const deadline = Date.now() + (kind === "video" ? config.videoTimeoutSeconds : config.imageTimeoutSeconds) * 1000;
-          media = await page.waitMedia(baseline, { kind, deadline, revision, expectedPrompt: outgoing,
+          media = await page.waitMedia(baseline, { kind, deadline, revision, expectedCount: task.expectedCount, expectedPrompt: outgoing,
             referenceSources: sources, savedRound, onRound: rememberRound });
         } catch (error) {
           const failure = asFailure(error, { stage: "media" });
@@ -2207,7 +2276,8 @@ class MuseRuntime {
           previewOnly: stored.previewOnly ?? media.previewOnly,
           media: stored.path,
           outputs: stored.outputs,
-          incomplete: media.incomplete,
+          incomplete: media.incomplete || (task.expectedCount > stored.outputs?.filter(item => item.path && !item.previewOnly).length),
+          replyIds: media.replyIds,
           threadUrl: museThreadUrl(media.threadUrl),
           turn: media.turn,
           messageId: media.messageId,
@@ -2927,6 +2997,7 @@ class MuseRuntime {
             previewOnly: task.previewOnly,
             resolvedBy: task.resolvedBy,
             missingFile,
+            expectedCount: task.expectedCount, roundIndex: task.roundIndex,
             partial, outputs, canRescan: this.#canRescan(task),
             reviewable: followUp && Boolean(this.#accounts.get(task.accountId) && this.#reviewUrl(task)),
             recoverable: followUp && Boolean(this.#accounts.get(task.accountId) && this.#recoveryTurn(task)),
@@ -3472,7 +3543,7 @@ export function apply(ctx, config) {
   };
 
   /* ---- tools ---- */
-  const definitions = [imageTool(runtime), videoTool(runtime), quotaTool(runtime)];
+  const definitions = [imageTool(runtime), videoTool(runtime), quotaTool(runtime), readImagesTool(runtime)];
   const mountTools = (toolsCtx) => {
     const registry = toolsCtx.get("tools");
     if (registry === undefined || typeof registry.register !== "function") return;
