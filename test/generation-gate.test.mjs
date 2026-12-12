@@ -49,11 +49,11 @@ test("no candidate means keep polling, not give up", () => {
 test("waitMedia consults the stop signal before choosing a candidate", () => {
   const muse = readFileSync("lib/muse.js", "utf8");
   const stopAt = muse.indexOf("if (snapshot.stop === true && nextIndex === Infinity)");
-  const pickAt = muse.indexOf("const candidate = pickCandidate", stopAt === -1 ? 0 : stopAt - 400);
+  const pickAt = muse.indexOf("const candidates = pickCandidates", stopAt === -1 ? 0 : stopAt - 400);
 
   assert.notEqual(stopAt, -1, "the stop gate must exist");
   assert.ok(stopAt < pickAt, "it must run before a candidate is chosen");
-  assert.match(muse, /if \(snapshot\.stop === true && nextIndex === Infinity\) \{\s*previousFailure = undefined;\s*continue;/, "and must wait, not fetch");
+  assert.match(muse, /if \(snapshot\.stop === true && nextIndex === Infinity\) \{\s*images\.resetStability\(\);\s*previousFailure = undefined;\s*continue;/, "and must wait, not fetch");
 });
 
 test("the same signal already governs delivery", () => {

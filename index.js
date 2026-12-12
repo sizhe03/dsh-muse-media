@@ -36,7 +36,7 @@ import {
   rmSync,
 } from "node:fs";
 import { join, extname, basename } from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -609,9 +609,10 @@ class MuseRuntime {
     });
   }
 
-  async revealTaskFile(taskId) {
+  async revealTaskFile(taskId, index) {
     const task = this.#tasks.get(taskId);
-    const name = task?.media && basename(task.media);
+    const path = Number.isSafeInteger(index) ? task?.outputs?.[index]?.path : task?.media;
+    const name = path && basename(path);
     if (!name || name === "." || name === "..") throw new Error("这条生成记录没有已保存的媒体文件。");
     const dir = this.mediaDir();
     const file = join(dir, name);
@@ -693,10 +694,18 @@ class MuseRuntime {
     }
   }
 
+  #canRescan(task) {
+    return task?.kind === "image" && task.state === TASK_STATE.DELIVERED &&
+      Boolean(task.messageId && museThreadUrl(task.threadUrl) && this.#accounts.get(task.accountId));
+  }
+
   async followUp(taskId, action, stream) {
     const task = this.#tasks.recent().find(row => row.id === taskId);
     const missing = this.#missingDeliveredFile(task);
-    if (!needsFollowUp(task) && !(missing && action !== "close-task")) throw new Error("这条记录已处理或已不在最近的任务中。");
+    const rescan = action === "rescan-images" && this.#canRescan(task);
+    if (action === "rescan-images" && !rescan) throw new Error("缺少原对话或消息编号，无法核对本轮图片。");
+    if (!rescan && task?.outputs?.length > 1 && action !== "review-task") throw new Error("请使用补取本轮图片，以保留已有成品。");
+    if (!rescan && !needsFollowUp(task) && !(missing && action !== "close-task")) throw new Error("这条记录已处理或已不在最近的任务中。");
     if (this.#followUps.has(taskId)) throw new Error("这条记录正在处理中。");
     this.#followUps.add(taskId);
     try {
@@ -704,7 +713,8 @@ class MuseRuntime {
         this.#tasks.update(taskId, { state: TASK_STATE.CLOSED });
         return { ok: true };
       }
-      let file, media;
+      let file, media, stored;
+      const created = [];
       if (action === "attach-task-file") {
         file = await importTaskFile(stream, this.#paths.root, this.mediaDir(), task.kind);
       } else {
@@ -729,7 +739,7 @@ class MuseRuntime {
           if (!url) throw new Error("未能唯一定位生成时的 Muse 对话。可在 Muse 核对后关联已下载的文件。");
           return visitTaskThread(this.#browser, { ...task, turn, messageId: museThreadUrl(task.threadUrl) ? task.messageId : undefined }, url, {
             review, visible: !this.settings().headlessAfterLogin, log: this.#log,
-            parent: task.parentTaskId && this.#tasks.get(task.parentTaskId),
+            parent: rescan ? undefined : task.parentTaskId && this.#tasks.get(task.parentTaskId),
             onRound: round => {
               if (round.threadUrl === url && round.turn === turn && round.messageId) {
                 this.#tasks.update(taskId, round);
@@ -751,22 +761,30 @@ class MuseRuntime {
           throw new Error("无法确认成品属于这条消息。");
         }
         if (media.previewOnly) throw new Error("目前只能读到预览图。记录仍待处理，可稍后找回原图。");
-        file = this.#storeMedia(media, task.kind).file;
+        if (task.kind === "video") {
+          file = this.#storeMedia(media, task.kind).file;
+        }
       }
       let delivered;
+      if (file) created.push(file);
       try {
         if (!this.#tasks.recent().some(row => row.id === taskId)) throw new Error("任务已超出最近记录范围。");
         if (missing && !this.#missingDeliveredFile(task)) throw new Error("本地文件已恢复，请刷新生成记录。");
-        delivered = this.#tasks.update(taskId, { state: TASK_STATE.DELIVERED, media: file, previewOnly: media?.previewOnly,
+        if (media && task.kind === "image") {
+          stored = this.#storeImages(media, task, created);
+          file = stored.path;
+        }
+        delivered = this.#tasks.update(taskId, { state: TASK_STATE.DELIVERED, media: file, incomplete: media?.incomplete,
+          outputs: stored?.outputs, previewOnly: stored?.previewOnly ?? media?.previewOnly,
           turn: task.turn ?? media?.turn,
           resolvedBy: media ? "muse" : "local" });
       } catch (error) {
-        rmSync(file, { force: true });
+        for (const path of created) rmSync(path, { force: true });
         throw error;
       }
       this.#mediaBytesCache = undefined;
       this.#rememberDeliveredThread(delivered);
-      return { ok: true };
+      return { ok: true, added: created.length, outputCount: stored?.outputs.filter(item => item.path).length };
     } finally {
       this.#followUps.delete(taskId);
     }
@@ -1443,7 +1461,8 @@ class MuseRuntime {
     const ref = await attachments.saveImage({
       data,
       mediaType,
-      name: size ? `muse-${size.replace(":", "x")}-${result.taskId}` : `muse-${result.taskId}`,
+      name: (size ? `muse-${size.replace(":", "x")}-${result.taskId}` : `muse-${result.taskId}`) +
+        (result.outputNumber ? "-" + result.outputNumber : ""),
     });
     if (!nonEmpty(ref?.attachmentId)) throw new Error("DSH 未返回有效的图片附件编号。");
     return {
@@ -2173,7 +2192,7 @@ class MuseRuntime {
 
         let stored;
         try {
-          stored = this.#storeMedia(media, kind);
+          stored = kind === "image" ? this.#storeImages(media) : this.#storeMedia(media, kind);
         } catch (cause) {
           const threadUrl = museThreadUrl(media.threadUrl);
           if (threadUrl && media.messageId) rememberRound({ threadUrl, messageId: media.messageId, turn: media.turn });
@@ -2185,8 +2204,10 @@ class MuseRuntime {
         }
         const delivered = this.#tasks.update(task.id, {
           state: TASK_STATE.DELIVERED,
-          previewOnly: media.previewOnly,
-          media: stored.file,
+          previewOnly: stored.previewOnly ?? media.previewOnly,
+          media: stored.path,
+          outputs: stored.outputs,
+          incomplete: media.incomplete,
           threadUrl: museThreadUrl(media.threadUrl),
           turn: media.turn,
           messageId: media.messageId,
@@ -2254,6 +2275,47 @@ class MuseRuntime {
     } catch (error) {
       this.#log(`任务 ${task.id} 的额度记录未能保存：${error}`);
     }
+  }
+
+  // Reuse bytes from this task only. Older journals have a single result
+  // whose position in the gallery is unknown until its content matches.
+  #storeImages(media, task, created = []) {
+    const inputs = media.outputs ?? [media];
+    const existing = new Map();
+    const digest = bytes => createHash("sha256").update(bytes).digest("hex");
+    const prior = task?.outputs ?? (task?.media ? [{ path: task.media, previewOnly: task.previewOnly }] : []);
+    for (const item of prior) {
+      if (!item.path) continue;
+      const path = join(this.mediaDir(), basename(item.path));
+      if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) continue;
+      existing.set(digest(readFileSync(path)), { ...item, path });
+    }
+    const hashes = inputs.map(item => item.bytes ? digest(item.bytes) : undefined);
+    if (inputs.length < prior.length ||
+        [...existing].some(([hash, item]) => !item.previewOnly && !hashes.includes(hash))) {
+      throw new Error("本次读取的图片与已有成品无法完整对应，已保留原记录。请稍后再试。");
+    }
+    let failure;
+    const outputs = inputs.map((item, index) => {
+      if (!item.bytes) return { error: item.error || "未能下载此图。" };
+      const hash = hashes[index];
+      let path = existing.get(hash)?.path;
+      if (!path) {
+        try {
+          path = this.#storeMedia(item, "image").path;
+          created.push(path);
+          existing.set(hash, { path });
+        } catch (error) {
+          failure = error;
+          return { error: "本地保存失败，可从原对话补取。" };
+        }
+      }
+      return { path, bytes: item.bytes.length, mime: item.mime || MIME_BY_EXT[extname(path)] || "image/png",
+        width: item.width, height: item.height, previewOnly: Boolean(item.previewOnly) };
+    });
+    const primary = outputs.find(item => item.path && !item.previewOnly) ?? outputs.find(item => item.path);
+    if (!primary) throw failure ?? new Error("未能保存本轮图片。");
+    return { ...primary, file: primary.path, name: basename(primary.path), outputs };
   }
 
   /**
@@ -2847,6 +2909,15 @@ class MuseRuntime {
         .filter((task) => [TASK_STATE.DELIVERED, TASK_STATE.GENERATED_UNSAVED, TASK_STATE.FAILED, TASK_STATE.UNKNOWN, TASK_STATE.CLOSED].includes(task.state))
         .map((task) => {
           const missingFile = this.#missingDeliveredFile(task);
+          const outputs = task.outputs?.map(item => {
+            const name = item.path && basename(item.path);
+            const path = name && join(this.mediaDir(), name);
+            let present = false;
+            try { present = path && lstatSync(path, { throwIfNoEntry: false })?.isFile(); } catch { /* unreadable */ }
+            return { media: present ? name : undefined, filePath: path, width: item.width, height: item.height,
+              previewOnly: item.previewOnly, error: item.error };
+          });
+          const partial = Boolean(task.incomplete || (outputs?.length > 1 && outputs.some(row => !row.media || row.previewOnly)));
           const followUp = needsFollowUp(task) || missingFile;
           return {
             id: task.id,
@@ -2856,6 +2927,7 @@ class MuseRuntime {
             previewOnly: task.previewOnly,
             resolvedBy: task.resolvedBy,
             missingFile,
+            partial, outputs, canRescan: this.#canRescan(task),
             reviewable: followUp && Boolean(this.#accounts.get(task.accountId) && this.#reviewUrl(task)),
             recoverable: followUp && Boolean(this.#accounts.get(task.accountId) && this.#recoveryTurn(task)),
             legacyRecovery: followUp && !task.messageId && Boolean(this.#recoveryTurn(task)),
@@ -3587,6 +3659,7 @@ export function apply(ctx, config) {
             try {
               switch (action) {
                 case "review-task":
+                case "rescan-images":
                 case "recover-task":
                 case "close-task":
                   return json(res, 200, await runtime.followUp(nonEmpty(asRecord(body).taskId), action));
@@ -3598,7 +3671,7 @@ export function apply(ctx, config) {
                   return json(res, 200, await runtime.openBrowser(accountId));
                 }
                 case "reveal-task-file":
-                  return json(res, 200, await runtime.revealTaskFile(nonEmpty(asRecord(body).taskId)));
+                  return json(res, 200, await runtime.revealTaskFile(nonEmpty(asRecord(body).taskId), asRecord(body).index));
                 case "reveal-media":
                   // `revealMediaDir` now awaits the launcher, so the result is a promise; without `await` the route would serialise `{}`.
                   return json(res, 200, await runtime.revealMediaDir());

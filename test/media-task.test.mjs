@@ -110,6 +110,96 @@ function fixture(t, config = {}, accounts = [{ id: "acc-01", label: "Studio", st
 
 const image = { bytes: Buffer.from("offline result"), mime: "image/png", kind: "image" };
 
+test("four pictures from a single Muse turn yield four ordered chat attachments and four durable paths", async t => {
+  const f = fixture(t);
+  const tool = f.registry.get("muse_draw_image");
+  const threadUrl = "https://muse.ai/thread/four";
+  const user = { id: "user", index: 0, text: "four" };
+  const attachments = [..."ABCD"].map(image => ({
+    image, video: "", testId: "image", width: 800, height: 900, userIndex: 0,
+  }));
+  f.page("snapshot", async () => f.state.sends
+    ? { href: threadUrl, users: [user], agents: [], attachments, stop: false }
+    : { href: "https://muse.ai/thread/new", users: [], agents: [], attachments: [], stop: false });
+  f.page("fetchMedia", async src => ({ mime: "image/png", bytes: Buffer.from(src) }));
+  f.attachments.saveImage = async ({ data }) => ({ attachmentId: data.toString() });
+  const result = await f.draw("four");
+  const blocks = tool.output.render({}, result);
+  assert.deepEqual(blocks.filter(b => b.type === "image").map(b => b.attachment.attachmentId), [..."ABCD"]);
+  assert.equal(result.outputCount, 4);
+  assert.equal(result.originalCount, 4);
+  assert.equal(result.path, result.outputs[0].path);
+  const [record] = f.tasks();
+  assert.equal(record.messageId, "user");
+  assert.equal(record.threadUrl, threadUrl);
+  assert.deepEqual(record.outputs.map(item => readFileSync(item.path, "utf8")), [..."ABCD"]);
+  assert.equal(f.state.sends, 1);
+});
+
+test("one send delivers an ordered gallery, even if a download and a chat preview fail", async t => {
+  const f = fixture(t);
+  const anchor = { threadUrl: "https://muse.ai/thread/gallery", messageId: "user", turn: 1 };
+  const parts = [1, 2, 3, 4].map(n => ({ ...image, ...anchor, bytes: Buffer.from([n]), width: n * 800, height: 900 }));
+  f.page("waitMedia", async (_, opts) => ({
+    ...parts[0], outputs: opts.savedRound ? parts : [parts[0], { error: "missing B" }, { ...parts[2], previewOnly: true }, parts[3]],
+  }));
+  f.page("openThread", async ({ url }) => assert.equal(url, anchor.threadUrl));
+  f.attachments.saveImage = async ({ data }) => {
+    if (data[0] === 3) throw new Error("DSH preview unavailable");
+    return { attachmentId: "image-" + data[0] };
+  };
+  const result = await f.draw();
+  assert.equal(result.outputCount, 3);
+  assert.equal(result.originalCount, 2);
+  assert.equal(result.attachmentCount, 0);
+  assert.equal(result.path, result.outputs[0].path);
+  const blocks = f.registry.get("muse_draw_image").output.render({}, result);
+  assert.deepEqual(blocks.filter(b => b.type === "image").map(b => b.attachment.attachmentId), ["image-1", "image-4"]);
+  assert.match(blocks.map(b => b.text).join(" "), /missing B.*仅预览.*DSH preview unavailable/s);
+  const [record] = f.tasks();
+  assert.deepEqual(record.outputs.map(row => row.width), [800, undefined, 2400, 3200]);
+  const history = async () => (await f.picker("", "close-task", { taskId: record.id })).snapshot.history[0];
+  assert.equal((await history()).partial, true);
+  const rescan = () => f.picker("", "rescan-images", { taskId: record.id });
+  assert.equal((await rescan()).added, 1);
+  assert.equal((await rescan()).added, 0);
+  assert.deepEqual(f.tasks()[0].outputs.map(row => readFileSync(row.path)[0]), [1, 2, 3, 4]);
+  const saved = await history();
+  assert.equal(saved.partial, false);
+  assert.equal(saved.outputs.length, 4);
+  rmSync(saved.outputs[2].filePath);
+  assert.equal((await history()).partial, true);
+  assert.equal((await rescan()).added, 1);
+  assert.equal(f.state.sends, 1);
+});
+
+test("rescanning a legacy delivery matches the fourth file by hash without any send or overwrite", async t => {
+  const anchor = { threadUrl: "https://muse.ai/thread/legacy", messageId: "original", turn: 1 };
+  const task = { ...anchor, id: "old", kind: "image", state: "delivered", accountId: "acc-01", media: "01.webp" };
+  const f = fixture(t, {}, undefined, [task]);
+  const dir = join(f.root, "media");
+  mkdirSync(dir, { recursive: true });
+  const old = join(dir, task.media);
+  writeFileSync(old, "D");
+  const parts = [..."ABCD"].map(letter => ({ ...image, ...anchor, bytes: Buffer.from(letter) }));
+  f.page("openThread", async ({ url }) => assert.equal(url, anchor.threadUrl));
+  f.page("waitMedia", async (_, opts) => {
+    assert.deepEqual(opts.savedRound, anchor);
+    return { ...parts[0], outputs: parts };
+  });
+  const rescan = () => f.picker("", "rescan-images", { taskId: task.id });
+  assert.equal((await rescan()).added, 3);
+  assert.equal((await rescan()).added, 0);
+  const [saved] = f.tasks();
+  assert.equal(saved.outputs[3].path, old);
+  assert.deepEqual(saved.outputs.map(row => readFileSync(row.path, "utf8")), [..."ABCD"]);
+  parts.pop();
+  assert.equal((await rescan()).ok, false);
+  assert.deepEqual(f.tasks()[0].outputs, saved.outputs);
+  assert.equal(readdirSync(dir).length, 4);
+  assert.equal(f.state.sends, 0);
+});
+
 test("empty reference lists stop both tools before creating a task", async t => {
   const f = fixture(t);
   for (const name of ["muse_draw_image", "muse_draw_video"]) {

@@ -168,6 +168,10 @@ window.__ModuleLoader__.load({
       "settings.followUp": "待处理",
       "settings.reviewTask": "去 Muse 核对",
       "settings.recoverTask": "找回成品",
+      "settings.rescan": "补取本轮图片",
+      "settings.rescanned": "已保存 {count} 张，本次新增 {added} 张",
+      "settings.partial": "部分待补取",
+      "settings.previewOnly": "仅预览",
       "settings.legacyRecovery": "旧记录缺少消息编号。点击找回时，会在原账号核对生成时的对话和完整提示词。",
       "settings.attachFile": "关联本地文件",
       "settings.closeTask": "结束跟进",
@@ -343,6 +347,10 @@ window.__ModuleLoader__.load({
       "settings.followUp": "Needs attention",
       "settings.reviewTask": "Open in Muse",
       "settings.recoverTask": "Recover output",
+      "settings.rescan": "Check for more images",
+      "settings.rescanned": "{count} saved, {added} new",
+      "settings.partial": "Incomplete",
+      "settings.previewOnly": "Preview only",
       "settings.legacyRecovery": "This older record has no message ID. Recovery checks the original account’s conversation and full prompt.",
       "settings.attachFile": "Link local file",
       "settings.closeTask": "End follow-up",
@@ -657,6 +665,11 @@ window.__ModuleLoader__.load({
 .muse-record-facts{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 14px;padding-inline-start:52px;font-size:12px;}
 .muse-record-facts dt{color:var(--muse-sub);}.muse-record-facts dd{overflow-wrap:anywhere;font-variant-numeric:tabular-nums;}
 .muse-preview{padding-inline-start:52px;display:grid;gap:8px;justify-items:start;}
+.muse-gallery{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));}
+.muse-gallery figure{min-width:0;margin:0;display:grid;align-content:start;gap:6px;}
+.muse-gallery img{width:100%;height:180px;object-fit:contain;border-radius:8px;background:var(--muse-panel);}
+.muse-gallery figcaption{overflow-wrap:anywhere;}
+.muse-gallery .muse-record-actions{padding:0;margin:0;}
 .muse-preview-media{max-width:100%;max-height:min(320px,50vh);border-radius:8px;}
 .muse-pane>.muse-btn{justify-self:start;}
 .muse-fields{margin:0;padding:0 16px;min-width:0;}
@@ -1185,6 +1198,22 @@ window.__ModuleLoader__.load({
                 h("path", { d: "M3 4h18v16H3z M4 17l5-5 4 4 3-3 4 4 M15 8h.01" })));
     }
 
+    function GalleryImage({ item, index, total, t, locating, revealFile }) {
+      const [failed, setFailed] = useState(false);
+      const src = item.media && MEDIA_BASE + encodeURIComponent(item.media);
+      const number = (index + 1) + "/" + total;
+      return h("figure", null,
+        src && !failed && h("img", { src, loading: "lazy", alt: number, onError: () => setFailed(true) }),
+        h("figcaption", { className: "muse-meta" }, number,
+          item.width && item.height ? " · " + item.width + "×" + item.height : "",
+          item.previewOnly ? " · " + t("settings.previewOnly") : "",
+          !src || failed ? " · " + (item.error || t("settings.mediaMissing")) : ""),
+        src && h("div", { className: "muse-record-actions" },
+          h("button", { type: "button", className: "muse-text-btn", onClick: () => revealFile(index),
+            disabled: locating, title: item.filePath }, t("settings.locateFile")),
+          h("a", { href: src, download: item.media }, t(item.previewOnly ? "settings.savePreview" : "settings.saveImage"))));
+    }
+
     function HistoryRecord({ task, t, locale, refresh }) {
       const [open, setOpen] = useState(false);
       const [failed, setFailed] = useState(false);
@@ -1193,9 +1222,12 @@ window.__ModuleLoader__.load({
       const [action, setAction] = useState("");
       const [confirmClose, setConfirmClose] = useState(false);
       const fileInput = React.useRef(null);
-      const followUp = task.missingFile || task.state === "unknown" || task.state === "generated-unsaved";
+      const [receipt, setReceipt] = useState("");
+      const gallery = task.outputs?.length > 1;
+      const followUp = (!gallery && task.missingFile) || task.state === "unknown" || task.state === "generated-unsaved";
       async function resolveTask(name, file) {
         setAction(name);
+        setReceipt("");
         setLocationError("");
         try {
           const result = file
@@ -1204,17 +1236,18 @@ window.__ModuleLoader__.load({
             : await fetchJson(ACTION_PATH, { method: "POST", headers: { "content-type": "application/json" },
               body: JSON.stringify({ action: name, taskId: task.id }) });
           if (!result.ok) throw new Error(result.error || t("settings.actionFailed"));
+          if (name === "rescan-images") setReceipt(t("settings.rescanned", { count: result.outputCount, added: result.added }));
           setConfirmClose(false);
           await refresh();
         } catch (error) { setLocationError(error.message); }
         finally { setAction(""); }
       }
-      async function revealFile() {
+      async function revealFile(index) {
         setLocating(true);
         setLocationError("");
         try {
           const result = await fetchJson(ACTION_PATH, { method: "POST", headers: { "content-type": "application/json" },
-            body: JSON.stringify({ action: "reveal-task-file", taskId: task.id }) });
+            body: JSON.stringify({ action: "reveal-task-file", taskId: task.id, index }) });
           if (!result.ok) throw new Error(result.error || t("settings.mediaMissing"));
         } catch (error) { setLocationError(error.message); }
         finally { setLocating(false); }
@@ -1229,7 +1262,8 @@ window.__ModuleLoader__.load({
       if (Number.isFinite(task.quotaBefore) && Number.isFinite(task.quotaAfter)) {
         details.push([t("settings.weeklyReadings"), task.quotaBefore + "% → " + task.quotaAfter + "%"]);
       }
-      if (task.filePath) details.push([t("settings.filePath"), task.filePath]);
+      if (gallery) meta.unshift(task.outputs.filter(item => item.media).length + "/" + task.outputs.length);
+      if (!gallery && task.filePath) details.push([t("settings.filePath"), task.filePath]);
       if (task.references?.length) details.push([t("settings.refs"), task.references.join("、")]);
       if (task.resolvedBy) meta.push(t(task.resolvedBy === "local" ? "settings.fromLocal" : "settings.fromMuse"));
       const states = { delivered: "delivered", failed: "stateFailed", unknown: "stateUnknown", "generated-unsaved": "unsaved", closed: "closedTask" };
@@ -1241,20 +1275,23 @@ window.__ModuleLoader__.load({
       const summaryLabel = t(task.media ? (open ? "settings.hidePreview" : "settings.preview") : "settings.recordDetails");
       return h("article", { className: "muse-record" },
         h("div", { className: "muse-record-head" },
-          task.media || details.length || followUp
+          gallery || task.media || details.length || followUp
             ? h("button", { type: "button", className: "muse-record-summary muse-record-toggle",
                 "aria-expanded": open, "aria-label": summaryLabel + " · " + title, title: summaryLabel,
                 onClick: () => { setFailed(false); setOpen(!open); } }, ...summary)
             : h("div", { className: "muse-record-summary" }, ...summary),
-          h("span", { className: "muse-state", "data-tone": task.state === "closed" ? "neutral" : task.missingFile || task.previewOnly ? "warn" : task.state === "delivered" ? "ok" : task.state === "failed" ? "bad" : "warn" },
-            task.missingFile ? t("settings.fileMissing") : task.previewOnly ? (String(locale).startsWith("zh") ? "仅预览" : "Preview only") : t("settings." + (states[task.state] || "stateUnknown")))),
+          h("span", { className: "muse-state", "data-tone": task.state === "closed" ? "neutral" : task.partial || task.missingFile || task.previewOnly ? "warn" : task.state === "delivered" ? "ok" : task.state === "failed" ? "bad" : "warn" },
+            task.partial ? t("settings.partial") : task.missingFile ? t("settings.fileMissing") : task.previewOnly ? (String(locale).startsWith("zh") ? "仅预览" : "Preview only") : t("settings." + (states[task.state] || "stateUnknown")))),
         (task.media || task.threadUrl) && h("div", { className: "muse-record-actions" },
-          task.media && h("button", { type: "button", className: "muse-text-btn", onClick: revealFile,
+          !gallery && task.media && h("button", { type: "button", className: "muse-text-btn", onClick: () => revealFile(),
             disabled: locating, title: task.filePath }, t("settings.locateFile")),
-          task.media && !failed && h("a", { href: MEDIA_BASE + encodeURIComponent(task.media), download: task.media },
+          !gallery && task.media && !failed && h("a", { href: MEDIA_BASE + encodeURIComponent(task.media), download: task.media },
             t(task.previewOnly ? "settings.savePreview" : task.kind === "video" ? "settings.saveVideo" : "settings.saveImage")),
+          open && !followUp && task.canRescan && h("button", { type: "button", disabled: !!action, className: "muse-text-btn",
+            onClick: () => resolveTask("rescan-images") }, t(action ? "settings.readingTask" : "settings.rescan")),
           !followUp && task.threadUrl && (task.previewOnly || open || locationError) && h("a", { href: task.threadUrl,
             target: "_blank", rel: "noopener noreferrer", title: task.account }, t("settings.sourceChat"))),
+        receipt && h("p", { className: "muse-meta", role: "status" }, receipt),
         locationError && h("p", { className: "muse-warning", role: "alert" }, locationError),
         open && followUp && h(React.Fragment, null,
           !task.recoverable && h("p", { className: "muse-meta" }, t("settings.noAnchor")),
@@ -1277,7 +1314,11 @@ window.__ModuleLoader__.load({
           h("p", { className: followUp || task.state === "failed" ? "muse-warning" : "muse-meta" }, task.note),
         open && details.length > 0 && h("dl", { className: "muse-record-facts" },
           details.map(([label, value]) => h(React.Fragment, { key: label }, h("dt", null, label), h("dd", null, value)))),
-        task.media && open && h("div", { className: "muse-preview" },
+        gallery && open && h("div", { className: "muse-gallery" },
+          task.outputs.map((item, index) => h(GalleryImage, {
+            key: index + ":" + item.media, item, index, total: task.outputs.length, t, locating, revealFile,
+          }))),
+        !gallery && task.media && open && h("div", { className: "muse-preview" },
           failed ? h("span", { role: "status", className: "muse-meta" }, t("settings.mediaMissing")) :
             h(task.kind === "video" ? "video" : "img", {
               className: "muse-preview-media", src: MEDIA_BASE + encodeURIComponent(task.media),
@@ -1290,7 +1331,7 @@ window.__ModuleLoader__.load({
       const [filter, setFilter] = useState("all");
       const [limit, setLimit] = useState(8);
       const filtered = history.filter(task => filter === "followUp"
-        ? task.missingFile || task.state === "unknown" || task.state === "generated-unsaved" : filter === "all" || task.kind === filter);
+        ? task.partial || task.missingFile || task.state === "unknown" || task.state === "generated-unsaved" : filter === "all" || task.kind === filter);
       return h("section", { className: "muse-pane" },
         h("header", { className: "muse-list-head" },
           h("h4", null, t("settings.history")),
@@ -1300,7 +1341,7 @@ window.__ModuleLoader__.load({
             onClick: () => { setFilter(key); setLimit(8); } }, t("settings." + key)))),
         filtered.length === 0 && h("p", { className: "muse-empty" }, t(history.length ? "settings.zeroFilter" : "settings.historyEmpty")),
         filtered.length > 0 && h("div", { className: "muse-records" }, filtered.slice(0, limit).map((task) =>
-          h(HistoryRecord, { key: task.id + ":" + (task.media || ""), task, t, locale, refresh }))),
+          h(HistoryRecord, { key: task.id, task, t, locale, refresh }))),
         filtered.length > 8 && h("button", { type: "button", className: "muse-btn", onClick: () => setLimit(limit === 8 ? filtered.length : 8) },
           t(limit === 8 ? "settings.showAll" : "settings.less")));
     }

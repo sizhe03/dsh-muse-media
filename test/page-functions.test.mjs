@@ -25,6 +25,53 @@ test("every ready-state value maps to a sentence", () => {
   }
 });
 
+test("a late gallery in one presentation yields all four originals in order and excludes other turns and posters", async t => {
+  if (!handle) return t.skip("no Chrome on this machine");
+  await run("<body><main></main></body>", pageSnapshot);
+  const url = "https://muse.ai/thread/gallery";
+  const page = new MusePage(handle);
+  const read = page.snapshot.bind(page);
+  const pics = await handle.js(`[700,710,720,730,740,750,760,770,498].map(size => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = size;
+    return canvas.toDataURL("image/png");
+  })`);
+  const gallery = (indices, type = "image") => `<div data-testid="hatch-chat-attachment-presentation-${type}">` +
+    indices.map(i => `<img src="${pics[i]}">`).join("") + "</div>";
+  const user = id => `<div data-message-item data-message-role="user" data-message-id="${id}">${gallery([6])}</div>`;
+  let polls = 0;
+  t.mock.method(page, "snapshot", async deadline => {
+    polls++;
+    const visible = polls < 3 ? [0] : polls === 3 ? [0, 8] : [0, 1, 2, 3];
+    const html = user("old") + gallery([4]) + user("target") +
+      '<section data-message-item data-message-role="assistant">' + gallery(visible) +
+      gallery([7], "video") + gallery([0]) + "</section>" + user("later") + gallery([5]);
+    await handle.js(`document.querySelector("main").innerHTML=${JSON.stringify(html)};
+      Promise.all([...document.images].map(img => img.decode()))`);
+    return { ...await read(deadline), href: url };
+  });
+  const media = await page.waitMedia({ users: [], agents: [], attachments: [] }, {
+    kind: "image", savedRound: { threadUrl: url, messageId: "target", turn: 2 }, deadline: Date.now() + 8500,
+  });
+  assert.deepEqual(media.outputs.map(item => item.width), [700, 710, 720, 730]);
+  assert.ok(media.outputs.every(item => item.messageId === "target" && item.turn === 2 && !item.previewOnly));
+});
+
+test("an unreadable gallery member leaves its slot while its siblings are delivered", async t => {
+  const page = new MusePage({ closed: false });
+  const attachments = ["A", "B", "C"].map(image => ({
+    image, video: "", testId: "image", width: 900, height: 900, userIndex: 0,
+  }));
+  t.mock.method(page, "snapshot", async () => ({ users: [{ index: 0 }], agents: [], attachments, stop: false }));
+  const fetch = t.mock.method(page, "fetchMedia", async src =>
+    src === "B" ? undefined : { bytes: Buffer.from(src), mime: "image/png" });
+  const result = await page.waitMedia({ users: [], agents: [], attachments: [] },
+    { kind: "image", deadline: Date.now() + 6500 });
+  assert.deepEqual(result.outputs.map(row => row.bytes?.toString()), ["A", undefined, "C"]);
+  assert.match(result.outputs[1].error, /补取/);
+  assert.equal(fetch.mock.callCount(), 5);
+});
+
 test("an unknown ready state still produces something readable", () => {
   // The case that matters when Muse adds a state this build has never seen.
   const text = describeReadyState("something-new");

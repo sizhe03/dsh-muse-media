@@ -38,6 +38,44 @@ test("four reloads that still return 498px deliver an explicitly labelled previe
   assert.equal(result.bytes, bytes);
 });
 
+test("a reload replaces one preview without dropping or downgrading its finished sibling", async t => {
+  const page = new MusePage({ closed: false });
+  const href = "https://muse.ai/thread/paired";
+  const picture = (attachmentId, width, image) => ({
+    attachmentId, testId: "image", image, userIndex: 0, width, height: width,
+  });
+  let reloaded = false;
+  const full = picture("first", 1024, "blob:first");
+  const thumb = picture("second", 498, "blob:thumb");
+  t.mock.method(page, "snapshot", async () => ({
+    href, users: [{ index: 0 }], agents: [], stop: false,
+    attachments: reloaded ? [picture("first", 498, "blob:small"), picture("second", 1200, "blob:full")] : [full, thumb],
+  }));
+  t.mock.method(page, "openThread", async () => { reloaded = true; });
+  t.mock.method(page, "fetchMedia", async src => ({
+    mime: "image/webp", bytes: webp(src === "blob:first" ? 1024 : src === "blob:full" ? 1200 : 498),
+  }));
+  const result = await page.waitMedia({ users: [], agents: [], attachments: [] }, { kind: "image", deadline: Date.now() + 40_000 });
+  assert.deepEqual(result.outputs.map(row => row.width), [1024, 1200]);
+  assert.ok(result.outputs.every(row => !row.previewOnly));
+});
+
+test("an interrupted image transfer reports a partial gallery and keeps the completed bytes", async t => {
+  const page = new MusePage({ closed: false });
+  let polls = 0;
+  t.mock.method(page, "snapshot", async () => {
+    if (++polls === 3) throw new Error("connection lost");
+    return { users: [{ index: 0 }], agents: [], attachments: ["A", "B"].map(image => ({
+      testId: "image", image, width: 900, height: 900, userIndex: 0,
+    })) };
+  });
+  t.mock.method(page, "fetchMedia", async src => src === "A" ? { bytes: webp(900), mime: "image/webp" } : undefined);
+  const result = await page.waitMedia({ users: [], agents: [], attachments: [] }, { kind: "image", deadline: Date.now() + 5000 });
+  assert.equal(result.incomplete, true);
+  assert.deepEqual(result.outputs[0].bytes, webp(900));
+  assert.match(result.outputs[1].error, /补取/);
+});
+
 /* ---- the decision to reload ---- */
 
 test("a preview triggers a reload rather than another wait", () => {
