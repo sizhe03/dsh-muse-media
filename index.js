@@ -3507,7 +3507,10 @@ export function apply(ctx, config) {
     const server = webCtx.get("webServer");
     const connection = webCtx.get("connection");
     if (server === undefined || typeof server.register !== "function") return;
-    if (typeof connection?.requestRejection !== "function") return;
+    // 0.2 checks each request here. 0.3 authenticates required routes before
+    // dispatch and passes the admitted Peer as the handler's third argument.
+    const legacyAuth = typeof connection?.requestRejection === "function";
+    if (!legacyAuth && typeof connection?.admit !== "function") return;
 
     webCtx.effect(() => {
       const disposers = [];
@@ -3515,8 +3518,11 @@ export function apply(ctx, config) {
       const register = ({ kind, path, handler }, localCheck = sameMachineRequest) =>
         server.register({
           kind, path,
-          handler(req, res) {
-            const rejection = connection.requestRejection(req);
+          ...(!legacyAuth && { auth: "required" }),
+          handler(req, res, peer) {
+            const rejection = legacyAuth
+              ? connection.requestRejection(req)
+              : peer?.signal?.aborted === false ? undefined : 401;
             if (rejection !== undefined) {
               res.statusCode = rejection;
               res.setHeader("cache-control", "no-store");

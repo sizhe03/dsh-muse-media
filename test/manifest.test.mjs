@@ -33,7 +33,7 @@ test("the manifest points at the real repository and npm listing", () => {
 test("engines admits the DSH version this build was tested on", () => {
   // A wrong range blocks every future install, and the failure is invisible until someone tries.
   assert.match(pkg.engines.dsh, />=0\.2\.2-rc\.5/);
-  assert.match(pkg.engines.dsh, /<0\.3\.0-0/);
+  assert.match(pkg.engines.dsh, /<0\.3\.0-0 \|\| 0\.3\.0-rc\.1$/);
 });
 
 test("every entry in files exists, so npm pack cannot silently drop it", () => {

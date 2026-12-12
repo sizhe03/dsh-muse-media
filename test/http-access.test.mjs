@@ -12,6 +12,7 @@ function mount(t, connection) {
   const services = {
     tools: { register() {} },
     webServer: { register(route) {
+      if (connection?.admit) assert.equal(route.auth, "required", route.path);
       routes.set(route.path, route.handler);
       return () => routes.delete(route.path);
     } },
@@ -54,6 +55,31 @@ test("all HTTP routes honor the host decision before inspecting request data", a
       assert.equal(res.ended, true);
       assert.equal(connection.requestRejection.mock.calls.at(-1).arguments[0], req);
     }
+  }
+});
+
+test("DSH 0.3 requires an active host peer on every route and retains locality checks", async (t) => {
+  const routes = mount(t, { admit() { assert.fail("the server admits requests before dispatch"); } });
+  assert.equal(routes.size, 5);
+  const peer = { signal: new AbortController().signal };
+  const response = () => ({ setHeader() {}, end() { this.ended = true; } });
+  for (const [url, handle] of routes) {
+    for (const denied of [undefined, {}, { signal: AbortSignal.abort() }]) {
+      const res = response();
+      await handle({ get headers() { assert.fail("read before authentication"); } }, res, denied);
+      assert.equal(res.statusCode, 401, url);
+      assert.equal(res.ended, true);
+    }
+  }
+  for (const [url, socket, expected] of [
+    [base + "/accounts", loopback, 200],
+    [base + "/quota", loopback, 200],
+    [base + "/quota", { localAddress: "192.0.2.1", remoteAddress: "192.0.2.1" }, 403],
+    [base + "/accounts", { localAddress: "127.0.0.1", remoteAddress: "192.0.2.1" }, 403],
+  ]) {
+    const res = response();
+    await routes.get(url)({ method: "GET", url, headers: { host: socket.localAddress }, socket }, res, peer);
+    assert.equal(res.statusCode, expected, url);
   }
 });
 

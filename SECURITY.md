@@ -33,15 +33,14 @@ https://github.com/sizhe03/dsh-muse-media/security/advisories/new
 
 ## 本地服务
 
-四条 HTTP 路由均先执行 DSH 的 `connection.requestRejection(req)` 访问检查。宿主拒绝请求时，插件直接返回宿主给出的 401 或 403。缺少该接口时，插件不开启这些路由。
-
-该接口自 `@deepseek-ai/dsh-client-connection@0.1.2-alpha.2` 起提供，Muse 支持的最低宿主版本 `0.2.2-rc.5` 的标准 Web 配置已包含它。
+五条 HTTP 路由均要求 DSH 先验证客户端。0.2.2-rc.5 使用 `connection.requestRejection(req)`。0.3.0-rc.1 向宿主声明 `auth: "required"`，插件只处理宿主传入有效 Peer 的请求。两种接口都不可用时不注册路由。
 
 | 路由 | 用途 | 通过宿主检查后的额外限制 |
 |---|---|---|
 | `/plugins/dsh-muse-media/quota` | 额度读数 | 仅 loopback |
 | `/plugins/dsh-muse-media/accounts` | 账号列表与状态 | 仅同机 |
 | `/plugins/dsh-muse-media/accounts/action` | 账号操作（增删、登录、刷新） | 仅同机 |
+| `/plugins/dsh-muse-media/task-file` | 手动关联本地成品 | 仅同机 |
 | `/plugins/dsh-muse-media/media/<file>` | 已下载媒体 | 仅同机 |
 
 `media` 路由只读、只服务插件自己下载的文件，路径按文件 ID 查表，不接受任意路径拼接。
