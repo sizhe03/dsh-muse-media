@@ -16,8 +16,8 @@
         "zh": "Muse 媒体"
       },
       "description": {
-        "en": "Generate and revise images and videos with your own Muse account. Check access at muse.ai before installing, especially in mainland China. Video availability can differ from image access.",
-        "zh": "用自己的 Muse 账号生图、生视频，在原对话续改。中国大陆用户安装前请先在 muse.ai 登录并试用所需功能，视频可能有单独的地区限制。"
+        "en": "Create images and videos with your own Muse accounts. Request up to four images per round and recover missing originals. Muse is now available in Hong Kong. In mainland China, test image and video access at muse.ai before installing.",
+        "zh": "用自己的 Muse 账号生图、做视频。一轮最多请求 4 张独立图片，能续改、补取原图。Muse 已在中国香港上线。中国大陆用户安装前请先在 muse.ai 试用所需功能，视频权限可能不同。"
       },
       "author": "sizhe03",
       "homepage": "https://github.com/sizhe03/dsh-muse-media#readme",
@@ -218,6 +218,13 @@
         {
           "version": "1.4.4",
           "publishTimestamp": 1796621148,
+          "source": {
+            "type": "npm"
+          }
+        },
+        {
+          "version": "1.5.0",
+          "publishTimestamp": 1797138252,
           "source": {
             "type": "npm"
           }
