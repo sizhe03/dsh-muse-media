@@ -11,7 +11,9 @@
 
 <p align="center"><a href="#install-and-sign-in">Install</a> · <a href="docs/examples/cafe-portrait/README.en.md">Gallery and prompts</a> · <a href="#find-the-saved-file">Recover a result</a> · <a href="https://github.com/sizhe03/dsh-muse-media/releases/latest">Release notes</a> · <a href="README.md">中文</a></p>
 
-**In mainland China? Before installing, sign in to [Muse](https://muse.ai/) and try the feature you need. Image and video access can differ.**
+**[Muse is now available in Hong Kong](https://apps.apple.com/hk/app/muse-from-meta/id6760173601).** In mainland China, sign in to [Muse](https://muse.ai/) before installing. Try image and video generation separately. Access can differ.
+
+**1.5.0 · Request up to 4 separate images in one round.** This fixes a bug that could leave DSH with only the last image from a set. If an earlier delivery is missing images, try [retrieving the originals](#find-the-saved-file) before generating again.
 
 <p align="center"><a href="docs/examples/cafe-portrait/05.webp"><img src="docs/examples/cafe-portrait/05.webp" width="540" alt="A woman looking back at a café door at blue hour, a lit phone in her hands"></a></p>
 
@@ -27,6 +29,15 @@ Start with a still image. In a new DSH message, attach [the copy of portrait 05 
 | She looks down at her phone. The camera moves in despite the request to preserve the framing. [Play the MP4](https://github.com/sizhe03/dsh-muse-media/blob/main/docs/examples/cafe-portrait/05-gaze.mp4) · [Full prompt in Chinese](docs/examples/cafe-portrait/05-gaze.txt) | The second prompt puts the fixed camera first. As she looks down, more of the door lettering and street stay in view. [Play the MP4](https://github.com/sizhe03/dsh-muse-media/blob/main/docs/examples/cafe-portrait/05-camera.mp4) · [Full prompt in Chinese](docs/examples/cafe-portrait/05-camera.txt) |
 
 Both previews show the frame at 3 seconds.
+
+## Game art and product photography
+
+I use the plugin to keep the cost of exploring ideas down on commercial projects. DSH tracks the free weekly allowance on each of my Muse accounts. I can compare several directions before spending time on a final version.
+
+- **Game art** — Use one level screenshot to try carved wood, candy, miniature machinery and pixel art. Check which version keeps the pieces and arrows readable at phone size.
+- **Product photos** — Try four lighting setups for one product. Use the strongest shot as the first frame of a short video. Check the colors, shape and packaging text against the product before delivery.
+
+Check your rights to the source material and the applicable platform terms before commercial use.
 
 **From the maintainer.** Two free Muse accounts with generation access have covered my frequent image and video work. I ran the same image prompts through ChatGPT, Google and Muse across several rounds and usually kept the Muse result. In some sessions my Google Pro allowance ran out after a few rounds, while a batch of Muse images barely moved my weekly usage. I saw no visible watermark on the files I kept. You can check your own allowance in Settings.
 
@@ -57,6 +68,8 @@ https://raw.githubusercontent.com/sizhe03/dsh-muse-media/main/market-index.json
 
 ## Request several images in one round
 
+I mostly tested single images until a game art project exposed the issue. Muse showed four options, but DSH had saved only the last one. Version 1.5.0 delivers the images in order and flags missing files.
+
 State the number of rounds, images per round and call limit in the same DSH message. Try this example for a set of game icons.
 
 > Use Muse to design game icons. Run 3 rounds, 4 images per round, at most one generation call per round. Do not generate replacements for missing images.
@@ -81,7 +94,7 @@ To revisit an older project, select **Muse** beside the DSH composer and search 
 
 Go to **Settings → Muse → History**, find the work, and select **Show in folder**. Windows selects that exact file in Explorer. You can also download the image or video from its record, or expand the record to see its full path.
 
-**Some images missing from a delivered task?** Expand the entry and select **Check for more images**. You can also ask DSH to “Retrieve the images from task `<taskId>` without generating anything.” Use the task ID from the generation receipt. The plugin keeps the local files and tries to retrieve images from the same turn in the original account and conversation. For older tasks without a conversation URL or message ID, only local files may be available.
+**Some images missing from a delivered task?** Find the image task in the 40 most recent records, expand it and select **Check for more images**. You can also ask DSH to “Retrieve the images from task `<taskId>` without generating anything.” Use the task ID from the generation receipt. The plugin keeps the local files and tries to retrieve images from the same turn in the original account and conversation. For older tasks without a conversation URL or message ID, only local files may be available.
 
 If the record says **Preview only**, its download is the preview. Open the original Muse conversation from the record to look for the full-size download without spending another generation credit. For older records without a link, use the conversation history on Muse.
 

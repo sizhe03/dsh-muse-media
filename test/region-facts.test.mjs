@@ -16,6 +16,17 @@ test("a 403 naming a region is recognised", () => {
   }
 });
 
+test("Hong Kong launch is visible in both languages without implying video access for every account", () => {
+  for (const [lang, name] of [["zh", "中国香港"], ["en", "Hong Kong"]]) {
+    const readme = readFileSync(lang === "zh" ? "README.md" : "README.en.md", "utf8");
+    const { meta } = JSON.parse(readFileSync(`locale/${lang}.json`, "utf8"));
+    for (const text of [readme, meta.description, lang === "zh" ? zh : en]) assert.ok(text.includes(name));
+  }
+  const toolText = videoTool({ settings: () => ({}) }).description;
+  assert.match(toolText, /中国香港/);
+  assert.doesNotMatch(toolText, /不会自行恢复|只有换一个/);
+});
+
 test("both troubleshooting sections name the regions with recorded successes", () => {
   for (const name of ["美国", "加拿大", "日本", "新加坡"]) assert.ok(zh.includes(name));
   for (const name of ["United States", "Canada", "Japan", "Singapore"]) assert.ok(en.includes(name));

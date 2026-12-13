@@ -1,7 +1,7 @@
 {
   "name": "dsh-muse-media",
-  "version": "1.4.4",
-  "description": "Muse (muse.ai web) image and video generation for DeepSeek Harness: drives your own Chrome through CDP, keeps one profile per account, and shows this week's credit in the composer.",
+  "version": "1.5.0",
+  "description": "Generate up to four images per request or make short videos in DeepSeek Harness with your own Muse accounts. Revise in the original chat, retrieve missing images and track weekly usage.",
   "type": "module",
   "license": "MIT",
   "engines": {

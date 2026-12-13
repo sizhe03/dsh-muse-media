@@ -12,6 +12,7 @@
 
 | 遇到的情况 | 怎么查 |
 | --- | --- |
+| 网页有 4 张图，DSH 只收到 1 张 | 升级到 1.5.0 或更高版本。在最近 40 条任务中展开原记录，点「补取本轮图片」。在线补取需要原账号、对话和消息编号。如果 Muse 也只给了 1 张，重复取图不会多生成 3 张。 |
 | 图片比预期小 | 去「设置 → Muse → 生成记录」，找到本次任务，点「打开文件所在位置」。在 Windows 文件属性的「详细信息」里查看实际宽高。若显示「仅预览」，打开该条记录的 Muse 原对话，检查可下载的原图。旧版曾保存过 498 × 498 的小图。 |
 | 下载的文件和发送给别人的文件看起来不同 | 插件将取回的媒体字节直接写盘。用 PowerShell 对两个文件分别执行 `Get-FileHash -Algorithm SHA256 -LiteralPath '文件路径'`。相同的哈希说明两份文件内容一致。原图和预览的判断还要看实际像素。 |
 | 成片画幅和请求的不一样 | 查看工具回执中的「成片规格」。这里显示从文件读到的宽高、比例和播放时长。「生成耗时」表示等待这次任务完成的时间。旧回执或缺少规格的回执可以用下方方法核对。 |
@@ -41,7 +42,7 @@ $item = $dir.ParseName((Split-Path $f -Leaf))
 怀表示例的工具参数填了 16:9，DSH 最后的总结也写了 16:9。读取 MP4 得到的成片是 960 × 960（1:1），播放时长 5 秒，生成耗时约 63 秒。
 
 ### 视频提示地区不可用
-日本、新加坡都有 Meta 发布的 Muse 上线公告。公告说明当地可以使用 Muse，具体账号的视频权限仍要在网页上单独确认。[日本上线公告](https://about.fb.com/ja/news/2026/10/muse-personal-ai-agent-launches-in-japan/) · [新加坡上线公告](https://about.fb.com/news/2026/10/muse-is-now-available-in-singapore-the-worlds-first-personal-ai-agent-built-for-everyone/)
+Muse 现已在[中国香港上线](https://apps.apple.com/hk/app/muse-from-meta/id6760173601)。能登录或生图，不代表同一个账号已开通视频。请在 [Muse 网页](https://muse.ai/) 单独确认。其他地区可参考[日本上线公告](https://about.fb.com/ja/news/2026/10/muse-personal-ai-agent-launches-in-japan/) · [新加坡上线公告](https://about.fb.com/news/2026/10/muse-is-now-available-in-singapore-the-worlds-first-personal-ai-agent-built-for-everyone/)
 
 维护者记录过来自美国、加拿大、日本、新加坡的成功案例。在七个账号、两个月的观察中，一个账号在观察期结束时仍无法生成视频，同一账号的图片生成正常。该账号换 IP 后仍受限。注册邮箱、WebRTC 和 DNS 是当时排查的线索，单凭这些信息无法判定其他账号是否可用，也无法推断限制会持续多久。请记录 Muse 给该账号的原话。
 
@@ -57,6 +58,7 @@ $item = $dir.ParseName((Split-Path $f -Leaf))
 
 | Symptom | What to check |
 | --- | --- |
+| Muse shows four images but DSH saved one | With 1.5.0 or later, open the entry in the last 40 tasks and select **Check for more images**. Online retrieval needs the original account, conversation and message ID. If Muse produced only one image, retrieval cannot create the other three. |
 | An image is smaller than expected | Find this specific task under Settings → Muse → History and select **Show in folder**. On Windows, check the pixel dimensions under Properties → Details. If the record says **Preview only**, open its Muse conversation and look for a full-size download. Some older versions saved 498 × 498 previews. |
 | Two copies look different | The plugin saves the bytes it retrieves. Run `Get-FileHash -Algorithm SHA256 -LiteralPath 'file path'` on each copy in PowerShell. Matching hashes establish that the bytes match. Check the dimensions to distinguish a preview from a full-size image. |
 | The video's shape differs from the request | The tool receipt reports the dimensions, aspect ratio and playback duration it could read from the file. Generation time measures how long the task took. For older receipts or missing fields, check the saved file as described below. |
@@ -87,7 +89,7 @@ The pocket watch example requested 16:9 and the DSH chat summary repeated it. Th
 
 ### Muse reports video is unavailable in this region
 
-Meta has announced Muse launches in Japan and Singapore. Check video access separately in the web app with the account you plan to use. [Japan launch](https://about.fb.com/ja/news/2026/10/muse-personal-ai-agent-launches-in-japan/) · [Singapore launch](https://about.fb.com/news/2026/10/muse-is-now-available-in-singapore-the-worlds-first-personal-ai-agent-built-for-everyone/)
+Muse is available in [Hong Kong](https://apps.apple.com/hk/app/muse-from-meta/id6760173601), Japan and Singapore. Check video access separately at [muse.ai](https://muse.ai/) with the account you plan to use. [Japan launch](https://about.fb.com/ja/news/2026/10/muse-personal-ai-agent-launches-in-japan/) · [Singapore launch](https://about.fb.com/news/2026/10/muse-is-now-available-in-singapore-the-worlds-first-personal-ai-agent-built-for-everyone/)
 
 The maintainer recorded successful runs in the United States, Canada, Japan and Singapore. Across seven accounts observed for two months, one still could not generate video at the end of the observation. Image generation kept working on that account. Changing IP did not restore video for that account. The investigation considered the registration email, WebRTC and DNS. These observations do not establish eligibility for other accounts or the duration of a restriction. Keep Muse’s reply for the affected account.
 

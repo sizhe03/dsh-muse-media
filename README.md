@@ -1,6 +1,6 @@
 <h1 align="center">Muse 媒体 · DeepSeek Harness</h1>
 
-<p align="center">用自己的 Muse 账号生图、做视频，在原对话里续改，把成品取回 DSH。</p>
+<p align="center">用自己的 Muse 账号生成图片和视频，在原对话里续改，把成品带回 DSH。</p>
 
 <p align="center">
   <a href="https://www.npmjs.com/package/dsh-muse-media"><img src="https://img.shields.io/npm/v/dsh-muse-media.svg" alt="npm version"></a>
@@ -11,7 +11,9 @@
 
 <p align="center"><a href="#安装与登录">安装与登录</a> · <a href="docs/examples/cafe-portrait/README.md">作品与提示词</a> · <a href="#找到原图和原视频">找回成品</a> · <a href="https://github.com/sizhe03/dsh-muse-media/releases/latest">版本说明</a> · <a href="README.en.md">English</a></p>
 
-**中国大陆用户请在安装前登录 [Muse 网页](https://muse.ai/)，试一次要用的功能。生图和视频的地区权限可能不同。**
+**[Muse 已在中国香港上线](https://apps.apple.com/hk/app/muse-from-meta/id6760173601)。** 中国大陆用户请在安装前登录 [Muse 网页](https://muse.ai/)，分别试用需要的生图和视频功能。两项权限可能不同。
+
+**1.5.0 · 一轮最多请求 4 张独立图片。** 修复了 Muse 已出多张、DSH 却只交付最后一张的问题。旧任务少图，先试[补取原图](#找到原图和原视频)，无需重新生成。
 
 <p align="center"><a href="docs/examples/cafe-portrait/05.webp"><img src="docs/examples/cafe-portrait/05.webp" width="540" alt="蓝调时刻，女孩手持亮屏手机回望镜头，身后是亮着暖灯的咖啡馆"></a></p>
 
@@ -27,6 +29,15 @@
 | 提示词要求保留视野。成片里她低头看手机时，镜头明显推近了。[播放原片](https://github.com/sizhe03/dsh-muse-media/blob/main/docs/examples/cafe-portrait/05-gaze.mp4) · [完整提示词](docs/examples/cafe-portrait/05-gaze.txt) | 这次把「摄影机绝对锁定」放在提示词第一行。同样是低头看手机，门上的手写字和身后的街景保留得更多。[播放原片](https://github.com/sizhe03/dsh-muse-media/blob/main/docs/examples/cafe-portrait/05-camera.mp4) · [完整提示词](docs/examples/cafe-portrait/05-camera.txt) |
 
 两张预览均截自原片第 3 秒。
+
+## 游戏美术与电商素材
+
+我觉得这个插件已经能为商业项目节省试稿成本。DSH 可以管理我自己的多个 Muse 账号，按各自的免费周额度安排新任务。我最常用的做法是先比较几套图，再把时间花在选中的那套上。
+
+- **游戏美术**　用同一张关卡截图做参考，一次比较木雕、糖果、微缩机械、像素画四种风格。缩到手机大小再看，哪一版的棋子和箭头最好辨认？
+- **电商素材**　给同一件商品试四种布光，选好主图后拿它做视频首帧。交付前逐项核对颜色、结构和包装文字。
+
+正式商用前，请核对参考素材的授权和适用的平台条款。
 
 **维护者的使用体验。** 我用两个可正常生成的免费 Muse 账号，已经够我频繁做图和视频。有几轮用同一条提示词分别让 ChatGPT、Google 和 Muse 出图，我最后大多选了 Muse。我的 Google Pro 额度有时几轮就见底，Muse 出完一批图，周用量只涨了一点。我保存的成品里没看到可见水印。每个账号的实际余量可在设置里查看。
 
@@ -57,6 +68,8 @@ https://raw.githubusercontent.com/sizhe03/dsh-muse-media/main/market-index.json
 
 ## 一轮生成多张图
 
+以往我主要测单图，直到做游戏美术对比，才发现 Muse 网页已有四个方案，DSH 却只保存了最后一张。1.5.0 会按顺序交付同一轮的图片，缺项也会标出来。
+
 把轮数、每轮张数和调用上限写在同一条 DSH 消息里。可以直接试试这段游戏图标提示词。
 
 > 用 Muse 设计游戏图标。连续执行三轮生成，每轮 4 张独立图片，每轮最多一次正式生成调用。缺图不补生成。
@@ -81,7 +94,7 @@ https://raw.githubusercontent.com/sizhe03/dsh-muse-media/main/market-index.json
 
 打开 **设置 → Muse → 生成记录**，找到对应作品，点 **打开文件所在位置**。Windows 会在资源管理器里直接选中那一份文件。也可以在记录里下载图片或视频，展开查看完整路径。
 
-**已交付但少了几张图？** 展开记录，点 **补取本轮图片**，或告诉 DSH「只取回任务 `<taskId>` 的图片，不要重新生成」，把占位符换成生图回执里的任务编号。插件会保留本地文件，尝试到原账号的原对话补取同一轮图片。旧记录缺少对话地址或消息编号时，可能只能读取本地文件。
+**已交付但少了几张图？** 在最近 40 条任务中找到这次生图，展开记录，点 **补取本轮图片**，或告诉 DSH「只取回任务 `<taskId>` 的图片，不要重新生成」，把占位符换成生图回执里的任务编号。插件会保留本地文件，尝试到原账号的原对话补取同一轮图片。旧记录缺少对话地址或消息编号时，可能只能读取本地文件。
 
 如果记录标为 **仅预览**，下载按钮保存的是这张预览图。点 **打开 Muse 原对话** 查找上游可下载的原图，无需再次生成。缺少链接的旧记录可以从 Muse 的历史对话找回。
 
