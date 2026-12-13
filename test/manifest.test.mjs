@@ -99,16 +99,14 @@ test("the detail document explains the plugin and its references resolve", () =>
   assert.ok(!/独立生成.{0,6}开关/.test(text), "the retired switch must not appear as a current feature");
 });
 
-test("the preview image satisfies the documented constraints", () => {
-  const svg = read("docs/preview.svg");
-  assert.match(svg, /width="640"/);
-  assert.match(svg, /height="300"/);
-  assert.ok(!/<text/i.test(svg), "a preview must not contain text (it would need translating)");
-  assert.ok(!/<script/i.test(svg));
-  assert.ok(!/<style/i.test(svg));
-  assert.ok(!/foreignObject/i.test(svg));
-  assert.ok(!/href\s*=\s*"https?:|url\(\s*https?:/i.test(svg), "no external resources");
-  assert.ok(statSync("docs/preview.svg").size < 1024 * 1024);
+test("the localized quota preview images exist and stay within size limits", () => {
+  const pngHeader = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  for (const file of ["docs/quota-preview-zh.png", "docs/quota-preview-en.png"]) {
+    assert.ok(existsSync(file), `missing preview image: ${file}`);
+    assert.ok(statSync(file).size < 1024 * 1024, `${file} exceeds 1 MB`);
+    const bytes = readFileSync(file);
+    assert.ok(bytes.subarray(0, 8).equals(pngHeader), `${file} is not a valid PNG`);
+  }
 });
 
 test("the icon is a self-contained SVG within the size limit", () => {
@@ -244,7 +242,8 @@ test("the English README mirrors the Chinese one", () => {
   const en = read("README.en.md");
   assert.match(en, /npm install dsh-muse-media/);
   assert.match(en, /\| `imageTimeoutSeconds`/, "config table should match the Chinese README");
-  assert.match(en, /docs\/preview\.svg/, "the preview belongs in both");
+  assert.match(en, /docs\/quota-preview-en\.png/, "the English preview belongs in README.en.md");
+  assert.match(read("README.md"), /docs\/quota-preview-zh\.png/, "the Chinese preview belongs in README.md");
   for (const link of [...en.matchAll(/\]\((?!https?:|#)([^)]+)\)/g)].map((m) => m[1].split("#")[0])) {
     assert.ok(existsSync(link), `English README links a missing file: ${link}`);
   }
