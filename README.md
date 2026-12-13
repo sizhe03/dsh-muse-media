@@ -15,9 +15,7 @@
 </p>
 
 <p align="center">
-  <strong>简体中文</strong> · <a href="README.en.md">English</a>
-  &nbsp;|&nbsp;
-  <a href="#安装与登录">安装与登录</a> · <a href="docs/examples/cafe-portrait/README.md">作品与提示词</a> · <a href="#找到原图和原视频">找回成品</a> · <a href="https://github.com/sizhe03/dsh-muse-media/releases/latest">版本说明</a>
+  <a href="#安装与登录">安装</a> · <a href="docs/examples/cafe-portrait/README.md">作品与提示词</a> · <a href="#找到原图和原视频">找回成品</a> · <a href="https://github.com/sizhe03/dsh-muse-media/releases/latest">版本说明</a> · <a href="README.en.md">English</a>
 </p>
 
 <p align="center">
