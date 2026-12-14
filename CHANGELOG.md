@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.5.1] — 2026-12-14
+
+- **兼容 DeepSeek Harness 0.3.0-rc.2。** 修复升级后插件显示「未运行」的问题，保留对 rc.1 和原有 0.2 系列的支持。感谢 [#4](https://github.com/sizhe03/dsh-muse-media/issues/4) 提供复现步骤和版本核对结果。
+- **多图取回会等上一张查看器关闭。** 修复第一张是原图、后面几张却停在 498 像素预览的问题。新生成和旧任务补取都使用这项修复。在「设置 → Muse → 生成记录」点「补取本轮图片」，不会重新生成。
+- **新增游戏美术实测。** 同一角色、四张动作关键帧。用原任务补齐了两张缺失的原图，四张均为 1600 × 1600。
+
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
 ## [Unreleased]

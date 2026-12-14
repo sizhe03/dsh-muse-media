@@ -223,11 +223,17 @@ test("the workflow references no stored credential", () => {
  * Documentation links — a broken link on the npm page is the first thing a visitor meets
  * ========================================================== */
 
-test("relative links in the README resolve", () => {
+test("the npm README links to real repository files, including the game art example", () => {
   const readme = read("README.md");
-  const links = [...readme.matchAll(/\]\((?!https?:|#)([^)]+)\)/g)].map((m) => m[1].split("#")[0]);
-  for (const link of links) {
-    assert.ok(existsSync(link), `README links a missing file: ${link}`);
+  const raw = "https://raw.githubusercontent.com/sizhe03/dsh-muse-media/main/";
+  const blob = "https://github.com/sizhe03/dsh-muse-media/blob/main/";
+  assert.ok(readme.includes(raw + "docs/examples/game-art/stag.webp"));
+  for (const [, target] of readme.matchAll(/(?:\]\(|(?:href|src)=")([^)"\s]+)/g)) {
+    if (target.startsWith("#")) continue;
+    const prefix = [raw, blob].find(value => target.startsWith(value));
+    if (!prefix && /^https?:/.test(target)) continue;
+    const file = target.slice(prefix?.length ?? 0).split("#")[0];
+    assert.ok(existsSync(file), `README links a missing file: ${file}`);
   }
 });
 

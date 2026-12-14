@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="icon.svg" width="76" height="76" alt="Muse 媒体">
+  <img src="https://raw.githubusercontent.com/sizhe03/dsh-muse-media/main/icon.svg" width="76" height="76" alt="Muse 媒体">
 </p>
 
 <h1 align="center">Muse 媒体 · DeepSeek Harness</h1>
@@ -10,36 +10,36 @@
   <a href="https://www.npmjs.com/package/dsh-muse-media"><img src="https://img.shields.io/npm/v/dsh-muse-media.svg" alt="npm version"></a>
   <a href="https://www.npmjs.com/package/dsh-muse-media"><img src="https://img.shields.io/npm/dm/dsh-muse-media.svg" alt="npm downloads"></a>
   <a href="https://github.com/sizhe03/dsh-muse-media/actions/workflows/ci.yml"><img src="https://github.com/sizhe03/dsh-muse-media/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
-  <a href="./LICENSE"><img src="https://img.shields.io/npm/l/dsh-muse-media.svg" alt="license"></a>
+  <a href="https://github.com/sizhe03/dsh-muse-media/blob/main/LICENSE"><img src="https://img.shields.io/npm/l/dsh-muse-media.svg" alt="license"></a>
   <a href="#安装与登录"><img src="https://img.shields.io/badge/DeepSeek%20Harness-plugin-2f6fed" alt="DeepSeek Harness"></a>
 </p>
 
 <p align="center">
-  <a href="#安装与登录">安装</a> · <a href="docs/examples/cafe-portrait/README.md">作品与提示词</a> · <a href="#找到原图和原视频">找回成品</a> · <a href="https://github.com/sizhe03/dsh-muse-media/releases/latest">版本说明</a> · <a href="README.en.md">English</a>
+  <a href="#安装与登录">安装</a> · <a href="https://github.com/sizhe03/dsh-muse-media/blob/main/docs/examples/cafe-portrait/README.md">人像</a> · <a href="#游戏美术与电商素材">游戏美术</a> · <a href="#找到原图和原视频">找回成品</a> · <a href="https://github.com/sizhe03/dsh-muse-media/releases/latest">版本说明</a> · <a href="https://github.com/sizhe03/dsh-muse-media/blob/main/README.en.md">English</a>
 </p>
 
 <p align="center">
-  <a href="docs/examples/cafe-portrait/05.webp">
-    <img src="docs/examples/cafe-portrait/05.webp" width="520" alt="蓝调时刻，女孩手持亮屏手机回望镜头，身后是亮着暖灯的咖啡馆">
+  <a href="https://github.com/sizhe03/dsh-muse-media/blob/main/docs/examples/cafe-portrait/05.webp">
+    <img src="https://raw.githubusercontent.com/sizhe03/dsh-muse-media/main/docs/examples/cafe-portrait/05.webp" width="520" alt="蓝调时刻，女孩手持亮屏手机回望镜头，身后是亮着暖灯的咖啡馆">
   </a>
 </p>
 
 <p align="center">
   <strong>咖啡馆门前的蓝调时刻 · 05</strong><br>
-  从午后到傍晚，来自同一对话里的一次续改 · <a href="docs/examples/cafe-portrait/README.md">查看五张原图与逐轮提示词</a>
+  从午后到傍晚，来自同一对话里的一次续改 · <a href="https://github.com/sizhe03/dsh-muse-media/blob/main/docs/examples/cafe-portrait/README.md">查看五张原图与逐轮提示词</a>
 </p>
 
 > [!NOTE]
 > **[Muse 已在中国香港上线](https://apps.apple.com/hk/app/muse-from-meta/id6760173601)。** 中国大陆用户请在安装前先登录 [Muse 网页](https://muse.ai/)，分别试用需要的生图和视频功能，两项权限可能不同。
 
 > [!TIP]
-> **1.5.0 · 一轮最多请求 4 张独立图片。** 修复了 Muse 已出多张、DSH 却只交付最后一张的问题。旧任务若少图，先试[补取原图](#找到原图和原视频)，无需重新生成。
+> **1.5.1 支持 DSH 0.3.0-rc.2。** 一轮最多请求 4 张独立图片。如果第 1 张是原图、后几张只有 498 像素，请在「设置 → Muse → 生成记录」里点 **补取本轮图片**。无需重新生成。
 
 ---
 
 ## 视频示例 · 同一张人像，两种镜头效果
 
-先生成静态图片。下一条 DSH 消息附上 [05 实际用作首帧的图片](docs/examples/cafe-portrait/input-05.webp)，说「用 Muse 以这张图为首帧**生成视频**」，再贴下表中任一条提示词。两次都从这张照片开始，各自生成一条 5 秒 MP4，原片均为 `832 × 1104`、`24 fps`。
+先生成静态图片。下一条 DSH 消息附上 [05 实际用作首帧的图片](https://github.com/sizhe03/dsh-muse-media/blob/main/docs/examples/cafe-portrait/input-05.webp)，说「用 Muse 以这张图为首帧**生成视频**」，再贴下表中任一条提示词。两次都从这张照片开始，各自生成一条 5 秒 MP4，原片均为 `832 × 1104`、`24 fps`。
 
 <table>
   <tr>
@@ -49,23 +49,23 @@
   <tr>
     <td align="center">
       <a href="https://github.com/sizhe03/dsh-muse-media/blob/main/docs/examples/cafe-portrait/05-gaze.mp4">
-        <img src="docs/examples/cafe-portrait/05-gaze.jpg" width="360" alt="第 3 秒，镜头已推近，人物和手机占据大部分画面">
+        <img src="https://raw.githubusercontent.com/sizhe03/dsh-muse-media/main/docs/examples/cafe-portrait/05-gaze.jpg" width="360" alt="第 3 秒，镜头已推近，人物和手机占据大部分画面">
       </a>
     </td>
     <td align="center">
       <a href="https://github.com/sizhe03/dsh-muse-media/blob/main/docs/examples/cafe-portrait/05-camera.mp4">
-        <img src="docs/examples/cafe-portrait/05-camera.jpg" width="360" alt="第 3 秒，仍能看到裙摆、街道和咖啡馆玻璃门">
+        <img src="https://raw.githubusercontent.com/sizhe03/dsh-muse-media/main/docs/examples/cafe-portrait/05-camera.jpg" width="360" alt="第 3 秒，仍能看到裙摆、街道和咖啡馆玻璃门">
       </a>
     </td>
   </tr>
   <tr>
     <td>
       提示词要求保留视野，成片里她低头看手机时镜头明显推近了。<br>
-      <a href="https://github.com/sizhe03/dsh-muse-media/blob/main/docs/examples/cafe-portrait/05-gaze.mp4">▶ 播放原片</a> · <a href="docs/examples/cafe-portrait/05-gaze.txt">完整提示词</a>
+      <a href="https://github.com/sizhe03/dsh-muse-media/blob/main/docs/examples/cafe-portrait/05-gaze.mp4">▶ 播放原片</a> · <a href="https://github.com/sizhe03/dsh-muse-media/blob/main/docs/examples/cafe-portrait/05-gaze.txt">完整提示词</a>
     </td>
     <td>
       这次把「摄影机绝对锁定」放在第一行，门上的手写字和身后的街景保留得更多。<br>
-      <a href="https://github.com/sizhe03/dsh-muse-media/blob/main/docs/examples/cafe-portrait/05-camera.mp4">▶ 播放原片</a> · <a href="docs/examples/cafe-portrait/05-camera.txt">完整提示词</a>
+      <a href="https://github.com/sizhe03/dsh-muse-media/blob/main/docs/examples/cafe-portrait/05-camera.mp4">▶ 播放原片</a> · <a href="https://github.com/sizhe03/dsh-muse-media/blob/main/docs/examples/cafe-portrait/05-camera.txt">完整提示词</a>
     </td>
   </tr>
 </table>
@@ -75,6 +75,20 @@
 ---
 
 ## 游戏美术与电商素材
+
+### 鹿骨公爵 · 一次冲锋的四个动作
+
+![鹿骨公爵从左到右依次压低鹿角、蹬地起跳、腾空冲锋、前膝落地](https://raw.githubusercontent.com/sizhe03/dsh-muse-media/main/docs/examples/game-art/stag.webp)
+
+**压低鹿角 → 后腿蹬地 → 四蹄腾空 → 前膝落地。** 我把一张角色立姿和一条动作参考图交给 Muse，一轮拿到四张独立的角色图。横排对照时，既能看出发力和失衡的区别，也容易发现第二张的视角稍平，进游戏前还要校正。
+
+这组图恰好暴露了取图问题。第三、四张最初只有 498 × 498 的预览。修复后从**原任务**取齐了四张 1600 × 1600 原图，没有重画。上图沿用首次试稿的去背排版，后两格使用当时的预览。
+
+**换成你的角色试试** · 附上自己的立姿和动作参考图，再发送这段简化提示词。
+
+> 用 Muse 一次生成 4 张独立的方形游戏角色图，不要拼图。保持参考角色的体型、朝向、俯视角度和光源一致。A 压低头部蓄力，B 后腿蹬地、前腿前探，C 四蹄离地向前冲，D 前膝落地、重心失衡。每张只画一个完整角色，四周留白，纯色背景，无文字和投影。只调用一次，缺图不补生成。
+
+### 试稿成本
 
 这个插件很适合为商业项目节省试稿成本。DSH 可以集中管理自己的多个 Muse 账号，按各自的免费周额度安排新任务，先横向比较几套方向，再把时间花在选中的那套上。
 
@@ -91,7 +105,7 @@
 **前置条件**
 - 本机已安装 **Chrome、Chromium 或 Edge**（插件通过 CDP 驱动本机浏览器，不打包浏览器）
 - 一个自己的 **Muse 账号**（免费账号即可）
-- 兼容的 DSH 与 Node 版本见 [package.json](package.json)
+- 兼容的 DSH 与 Node 版本见 [package.json](https://github.com/sizhe03/dsh-muse-media/blob/main/package.json)
 
 **安装步骤**
 
@@ -99,11 +113,11 @@
 2. 打开 **设置 → Muse**，点 **新增账号**，再在账号行点 **打开登录窗口**，在弹出的浏览器里登录自己的 Muse 账号。
 3. 回到设置页，等账号显示 **可用**；如果状态还没更新，点 **验证登录**。
 
-装好后，在对话里说「用 Muse 生图」，直接粘贴 [10 号午后街拍提示词](docs/examples/cafe-portrait/10.txt) 即可试跑（完整五张连拍见[作品与提示词](docs/examples/cafe-portrait/README.md)）。想试视频，可以上传 [05 首帧](docs/examples/cafe-portrait/input-05.webp)，再发送上面任一条视频提示词。每次生成真实消耗所选 Muse 账号的额度。
+装好后，在对话里说「用 Muse 生图」，直接粘贴 [10 号午后街拍提示词](https://github.com/sizhe03/dsh-muse-media/blob/main/docs/examples/cafe-portrait/10.txt) 即可试跑（完整五张连拍见[作品与提示词](https://github.com/sizhe03/dsh-muse-media/blob/main/docs/examples/cafe-portrait/README.md)）。想试视频，可以上传 [05 首帧](https://github.com/sizhe03/dsh-muse-media/blob/main/docs/examples/cafe-portrait/input-05.webp)，再发送上面任一条视频提示词。每次生成真实消耗所选 Muse 账号的额度。
 
 > [!IMPORTANT]
 > - **登录窗口打开却一直空白？** 在同一台电脑的普通 Chrome 或 Edge 里打开同一网址。两边都打不开，先检查网络能否访问 Muse；普通浏览器能用、只有插件窗口空白，再按插件故障排查。
-> - **Muse 明确提示地区不可用？** 该功能需要在 Muse 已开放的地区、用有相应权限的账号使用。如果当前只有视频受限，可以继续用网页实测可用的生图功能；视频等 Muse 开放，或先用当地可用的视频工具。插件沿用网页权限。[地区排查与实测记录](docs/TROUBLESHOOTING.md#中文) · [Muse 官方帮助](https://www.meta.com/en-gb/help/superintelligence/1303670544995562/)
+> - **Muse 明确提示地区不可用？** 该功能需要在 Muse 已开放的地区、用有相应权限的账号使用。如果当前只有视频受限，可以继续用网页实测可用的生图功能；视频等 Muse 开放，或先用当地可用的视频工具。插件沿用网页权限。[地区排查与实测记录](https://github.com/sizhe03/dsh-muse-media/blob/main/docs/TROUBLESHOOTING.md#中文) · [Muse 官方帮助](https://www.meta.com/en-gb/help/superintelligence/1303670544995562/)
 
 通过市场安装后，可在 DSH 中接收更新。本地开发也可以通过 [npm](https://www.npmjs.com/package/dsh-muse-media) 安装：
 
@@ -140,12 +154,12 @@ https://raw.githubusercontent.com/sizhe03/dsh-muse-media/main/market-index.json
 
 ## 接着改一张图或一段视频
 
-刚生成 [10 号街拍](docs/examples/cafe-portrait/10.webp) 后，接着说「保留人物和午后光线，把玻璃门上的涂鸦换成白色手写字」，就能在原 Muse 对话里继续改。默认的 **自动选择** 会为新作品开新对话，续改则沿用原作品的账号和对话。
+刚生成 [10 号街拍](https://github.com/sizhe03/dsh-muse-media/blob/main/docs/examples/cafe-portrait/10.webp) 后，接着说「保留人物和午后光线，把玻璃门上的涂鸦换成白色手写字」，就能在原 Muse 对话里继续改。默认的 **自动选择** 会为新作品开新对话，续改则沿用原作品的账号和对话。
 
 想改几天前的作品，点 DSH 输入框旁的 **Muse**，按标题或账号搜索并选中那条对话。此后，**当前 DSH 聊天**里的 Muse 生图和视频都会接到所选对话的最新一轮；选回 **自动选择** 即可解除固定。列表里找不到的作品，可以展开「通过 Muse 对话链接添加」，选择原账号并粘贴网页地址。
 
 <p align="center">
-  <img src="docs/thread-picker-zh.png" width="400" alt="输入框旁的 Muse 菜单已展开，可选自动选择、陶瓷咖啡杯或通过 Muse 对话链接添加">
+  <img src="https://raw.githubusercontent.com/sizhe03/dsh-muse-media/main/docs/thread-picker-zh.png" width="400" alt="输入框旁的 Muse 菜单已展开，可选自动选择、陶瓷咖啡杯或通过 Muse 对话链接添加">
   <br>
   <em>插件的对话选择器（示例账号与标题）</em>
 </p>
@@ -179,7 +193,7 @@ https://raw.githubusercontent.com/sizhe03/dsh-muse-media/main/market-index.json
 ### 额度界面与常用设置
 
 <p align="center">
-  <img src="docs/quota-preview-zh.png" width="680" alt="设置页里的三个 Muse 账号周额度状态，以及对话输入框旁的周额度提示与悬停详情">
+  <img src="https://raw.githubusercontent.com/sizhe03/dsh-muse-media/main/docs/quota-preview-zh.png" width="680" alt="设置页里的三个 Muse 账号周额度状态，以及对话输入框旁的周额度提示与悬停详情">
   <br>
   <em>设置页账号周额度与输入框旁额度胶囊示意图</em>
 </p>
@@ -247,10 +261,10 @@ https://raw.githubusercontent.com/sizhe03/dsh-muse-media/main/market-index.json
 
 ## 帮助与反馈
 
-尺寸偏小、内容被拒、账号所在地区无法生成视频，或发送后结果未知时，先按现象查[排查指南](docs/TROUBLESHOOTING.md#中文)。报告故障时请附上操作步骤、实际结果，以及插件和 DSH 的版本。使用疑问和功能建议可发到 [Discussions](https://github.com/sizhe03/dsh-muse-media/discussions)。
+尺寸偏小、内容被拒、账号所在地区无法生成视频，或发送后结果未知时，先按现象查[排查指南](https://github.com/sizhe03/dsh-muse-media/blob/main/docs/TROUBLESHOOTING.md#中文)。报告故障时请附上操作步骤、实际结果，以及插件和 DSH 的版本。使用疑问和功能建议可发到 [Discussions](https://github.com/sizhe03/dsh-muse-media/discussions)。
 
-[提交问题](https://github.com/sizhe03/dsh-muse-media/issues/new/choose) · [安全说明](SECURITY.md) · [设计说明](docs/DESIGN.md) · [参与贡献](CONTRIBUTING.md) · [第三方来源](THIRD_PARTY_NOTICES.md)
+[提交问题](https://github.com/sizhe03/dsh-muse-media/issues/new/choose) · [安全说明](https://github.com/sizhe03/dsh-muse-media/blob/main/SECURITY.md) · [设计说明](https://github.com/sizhe03/dsh-muse-media/blob/main/docs/DESIGN.md) · [参与贡献](https://github.com/sizhe03/dsh-muse-media/blob/main/CONTRIBUTING.md) · [第三方来源](https://github.com/sizhe03/dsh-muse-media/blob/main/THIRD_PARTY_NOTICES.md)
 
 ## 开源协议
 
-本项目基于 [MIT License](LICENSE) 开源。
+本项目基于 [MIT License](https://github.com/sizhe03/dsh-muse-media/blob/main/LICENSE) 开源。

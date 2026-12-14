@@ -17,7 +17,7 @@
 <p align="center">
   <a href="README.md">简体中文</a> · <strong>English</strong>
   &nbsp;|&nbsp;
-  <a href="#install-and-sign-in">Install</a> · <a href="docs/examples/cafe-portrait/README.en.md">Gallery and prompts</a> · <a href="#find-the-saved-file">Recover a result</a> · <a href="https://github.com/sizhe03/dsh-muse-media/releases/latest">Release notes</a>
+  <a href="#install-and-sign-in">Install</a> · <a href="docs/examples/cafe-portrait/README.en.md">Portraits</a> · <a href="#game-art-and-product-photography">Game art</a> · <a href="#find-the-saved-file">Recover a result</a> · <a href="https://github.com/sizhe03/dsh-muse-media/releases/latest">Release notes</a>
 </p>
 
 <p align="center">
@@ -35,7 +35,7 @@
 > **[Muse is now available in Hong Kong](https://apps.apple.com/hk/app/muse-from-meta/id6760173601).** In mainland China, sign in to [Muse](https://muse.ai/) before installing and try image and video generation separately — access can differ.
 
 > [!TIP]
-> **1.5.0 · Request up to 4 separate images in one round.** Fixes a bug that could leave DSH with only the last image from a set. If an earlier delivery is missing images, try [retrieving the originals](#find-the-saved-file) before generating again.
+> **1.5.1 supports DSH 0.3.0-rc.2.** Request up to four separate images per round. If only the first arrived at full size, use the image recovery action in Settings → Muse → Generation history. It retrieves existing images without generating again.
 
 ---
 
@@ -77,6 +77,20 @@ Start with a still image. In a new DSH message, attach [the copy of portrait 05 
 ---
 
 ## Game art and product photography
+
+### The Bone Duke · Four poses in one charge
+
+![The stag lowers its antlers, pushes off, charges through the air and drops to its knees](docs/examples/game-art/stag.webp)
+
+I supplied a standing pose and a motion reference strip. Muse returned four separate images in one round. Side by side, the silhouettes make the weight shift easy to read. The second pose still needs a camera adjustment before it goes into the game.
+
+The last two files initially arrived as 498 × 498 previews. With the fix, I retrieved all four 1600 × 1600 originals from the same task without generating again. The strip above is the original layout with the backgrounds removed locally. Its last two panels use the earlier previews.
+
+**Try it with your character.** Attach your own pose and motion references, then use this shortened prompt.
+
+> Use Muse once to generate four separate square images of the same game character. Keep proportions, facing direction, camera angle and lighting consistent. A lowers its head to prepare, B pushes off with hind legs and reaches forward, C charges with all four hooves airborne, D lands on its front knees and loses balance. Show the whole character with space around it on a solid background. No text, shadows or grids. Do not generate again if an image is missing.
+
+### Comparing concepts on a budget
 
 I use the plugin to keep the cost of exploring ideas down on commercial projects. DSH tracks the free weekly allowance on each of my Muse accounts so I can compare several directions before spending time on a final version.
 
