@@ -60,6 +60,13 @@ if (listed.includes(pkg.version)) {
     process.exit(1);
   }
 
+  // DSH Discover checks the index before it has a copy of the npm package.
+  // Never advertise a different host range from the one the loader will see.
+  const dsh = registry.versions[pkg.version].engines?.dsh;
+  if (typeof dsh !== "string" || !dsh.trim() || dsh !== pkg.engines?.dsh) {
+    throw new Error(`Missing or mismatched engines.dsh for ${pkg.version} on npm. Index unchanged.`);
+  }
+
   /* ---- append, with the timestamp npm recorded ---- */
   const publishedAt = registry.time[pkg.version];
   plugin.versions.push({
@@ -67,6 +74,7 @@ if (listed.includes(pkg.version)) {
     // Unix seconds as an integer: the validator rejects ISO strings and millisecond values.
     publishTimestamp: Math.floor(new Date(publishedAt).getTime() / 1000),
     source: { type: "npm" },
+    engines: { dsh },
   });
 
   writeFileSync(INDEX, `${JSON.stringify(index, null, 2)}\n`, "utf8");

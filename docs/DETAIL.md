@@ -2,6 +2,8 @@
 
 用自己的 Muse 账号在 DSH 生成图片和视频。一次最多请求 4 张独立图片，可以在原对话里继续改。
 
+**宿主版本**　支持从 0.2.2-rc.5 起的 0.2 系列和从 0.3.0-rc.1 起的 0.3 系列。后续 0.3.x 版本可以通过版本检查，具体功能取决于宿主接口。
+
 **[Muse 已在中国香港上线](https://apps.apple.com/hk/app/muse-from-meta/id6760173601)。** 中国大陆用户请在安装前登录 [Muse 网页](https://muse.ai/)，分别试用需要的生图和视频功能。两项权限可能不同。
 
 <p align="center"><a href="examples/cafe-portrait/05.webp"><img src="examples/cafe-portrait/05.webp" width="540" alt="蓝调时刻，女孩手持亮屏手机回望镜头，身后是亮着暖灯的咖啡馆"></a></p>

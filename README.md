@@ -105,7 +105,7 @@
 **前置条件**
 - 本机已安装 **Chrome、Chromium 或 Edge**（插件通过 CDP 驱动本机浏览器，不打包浏览器）
 - 一个自己的 **Muse 账号**（免费账号即可）
-- 兼容的 DSH 与 Node 版本见 [package.json](https://github.com/sizhe03/dsh-muse-media/blob/main/package.json)
+- DSH 0.2 系列从 0.2.2-rc.5 起，0.3 系列从 0.3.0-rc.1 起。0.3.x 后续版本可通过版本检查，宿主接口变化仍可能影响功能。具体范围及 Node 要求见 [package.json](https://github.com/sizhe03/dsh-muse-media/blob/main/package.json)。
 
 **安装步骤**
 

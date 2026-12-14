@@ -30,10 +30,10 @@ test("the manifest points at the real repository and npm listing", () => {
   assert.equal(pkg.bugs?.url, "https://github.com/sizhe03/dsh-muse-media/issues");
 });
 
-test("engines admits the DSH version this build was tested on", () => {
-  // A wrong range blocks every future install, and the failure is invisible until someone tries.
-  assert.match(pkg.engines.dsh, />=0\.2\.2-rc\.5/);
-  assert.match(pkg.engines.dsh, /<0\.3\.0-0 \|\| 0\.3\.0-rc\.1 \|\| 0\.3\.0-rc\.2$/);
+test("DSH upgrades within 0.3.x do not require a new plugin release for each RC", () => {
+  // Both the loader and discovery include prereleases. The -0 upper bound
+  // excludes even the first 0.4 prerelease while keeping the old 0.2 range.
+  assert.equal(pkg.engines.dsh, ">=0.2.2-rc.5 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0");
 });
 
 test("every entry in files exists, so npm pack cannot silently drop it", () => {

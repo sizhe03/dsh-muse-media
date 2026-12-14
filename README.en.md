@@ -107,7 +107,7 @@ I use the plugin to keep the cost of exploring ideas down on commercial projects
 **Requirements**
 - **Chrome, Chromium, or Edge** installed locally (the plugin drives your local browser over CDP; no browser is bundled)
 - Your own **Muse account** (a free account works)
-- Compatible DSH and Node versions listed in [package.json](package.json)
+- DSH 0.2.x from 0.2.2-rc.5 or 0.3.x from 0.3.0-rc.1. Later 0.3.x releases pass the version check, though host API changes can still affect functionality. See [package.json](package.json) for exact ranges and Node requirements.
 
 **Setup**
 

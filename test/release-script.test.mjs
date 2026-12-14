@@ -5,18 +5,55 @@
 // silently breaks — and Discover would serve a stale version.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { spawnSync } from "node:child_process";
 
 test("the release script exists at the path the docs name", () => {
   assert.ok(existsSync("scripts/sync-market-index.mjs"), "scripts/sync-market-index.mjs is missing");
 });
 
-test("the release script is idempotent: running it on a synced index changes nothing", () => {
-  // Property, not behaviour: the index already lists the manifest version, so a second run must be a
-  // no-op. The script prints "already listed" in that case.
-  const source = readFileSync("scripts/sync-market-index.mjs", "utf8");
-  assert.match(source, /already listed/, "the script must detect a synced index");
-  assert.match(source, /process\.exit\(1\)/, "it must fail rather than proceed when npm lacks the version");
+test("market sync publishes exactly the npm host range and leaves previous entries intact", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "muse-market-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const pkg = JSON.parse(readFileSync("package.json", "utf8"));
+  const index = JSON.parse(readFileSync("market-index.json", "utf8"));
+  const versions = index.plugins[0].versions;
+  const previous = versions.filter(entry => entry.version !== pkg.version);
+  index.plugins[0].versions = previous;
+  const file = join(cwd, "market-index.json");
+  const initial = JSON.stringify(index);
+  writeFileSync(file, initial);
+  writeFileSync(join(cwd, "package.json"), JSON.stringify(pkg));
+  const script = new URL("../scripts/sync-market-index.mjs", import.meta.url).href;
+  const run = (dsh) => {
+    const registry = {
+      versions: { [pkg.version]: { engines: { dsh } } },
+      time: { [pkg.version]: "2026-12-15T00:00:00.000Z" },
+    };
+    return spawnSync(process.execPath, ["--input-type=module", "-e", `
+      globalThis.fetch = async () => Response.json(${JSON.stringify(registry)});
+      await import(${JSON.stringify(script)});
+    `], { cwd, encoding: "utf8" });
+  };
+
+  for (const bad of [undefined, "0.3.0-rc.2"]) {
+    const failed = run(bad);
+    assert.match(failed.stderr, /mismatched engines\.dsh/);
+    assert.notEqual(failed.status, 0);
+    assert.equal(readFileSync(file, "utf8"), initial);
+  }
+  const result = run(pkg.engines.dsh);
+  assert.equal(result.status, 0, result.stderr);
+  const synced = readFileSync(file, "utf8");
+  const entries = JSON.parse(synced).plugins[0].versions;
+  assert.deepEqual(entries.slice(0, -1), previous);
+  assert.equal(entries.at(-1).version, pkg.version);
+  assert.deepEqual(entries.at(-1).engines, { dsh: pkg.engines.dsh });
+  const repeat = run(undefined);
+  assert.equal(repeat.status, 0, repeat.stderr);
+  assert.equal(readFileSync(file, "utf8"), synced);
 });
 
 test("the index timestamp rule is stated where someone will read it", () => {
