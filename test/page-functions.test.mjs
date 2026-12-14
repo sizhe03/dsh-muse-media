@@ -399,6 +399,56 @@ test("a fresh draft changing IDs delivers the original from its own lightbox", a
   }
 });
 
+test("four previews open sequentially even when the previous lightbox closes asynchronously", async t => {
+  if (!handle) return t.skip("no Chrome on this machine");
+  const url = "https://muse.ai/thread/offline-four-originals";
+  const replies = ["a", "b", "c", "d"];
+  const html = `<meta charset="utf-8"><main><section data-message-item data-message-role="user" data-message-id="saved">
+    <p class="hatch-chat-groupable-bubble chat-user-bubble">four images</p></section>
+    ${replies.map(id => `<section data-message-item data-message-role="assistant" data-message-id="${id}">
+      <div data-testid="hatch-chat-attachment-presentation-image"><button data-pel-click="chat_media_click"><img></button></div>
+      </section>`).join("")}</main><script>
+    function png(size, color) {
+      const c = document.createElement("canvas"); c.width = c.height = size;
+      const ctx = c.getContext("2d"); ctx.fillStyle = color; ctx.fillRect(0,0,size,size); return c.toDataURL();
+    }
+    window.opened=[]; window.originals=[];
+    document.querySelectorAll("main button").forEach((b,i)=>{
+      const color = ["red","blue","green","black"][i];
+      b.querySelector("img").src = png(498,color);
+      originals.push(png(900,color));
+      b.onclick=()=>{
+        opened.push(i);
+        const d=document.createElement("div"); d.id="viewer";
+        d.setAttribute("data-hatch-media-lightbox","true"); d.setAttribute("role","dialog");
+        d.innerHTML='<img class="object-contain"><button data-pel-click="media_close">close</button>';
+        document.body.append(d); d.querySelector("img").src=originals[i];
+        d.querySelector("button").onclick=()=>{d.dataset.state="closed";setTimeout(()=>d.remove(),250)};
+      };
+    });</script>`;
+  await handle.send("Fetch.enable", { patterns: [{ urlPattern: "*" }] });
+  const off = handle.on("Fetch.requestPaused", event => {
+    void handle.send("Fetch.fulfillRequest", { requestId: event.requestId, responseCode: 200,
+      responseHeaders: [{ name: "Content-Type", value: "text/html; charset=utf-8" }], body: Buffer.from(html).toString("base64") });
+  });
+  try {
+    await handle.navigate(url);
+    const page = new MusePage(handle);
+    const result = await page.waitMedia({ users: [], agents: [], attachments: [] }, {
+      kind: "image", expectedCount: 4, deadline: Date.now() + 16000,
+      savedRound: { threadUrl: url, messageId: "saved", turn: 1, replyIds: replies.slice(0, 2) },
+    });
+    assert.deepEqual(result.replyIds, replies);
+    assert.deepEqual(await handle.js("window.opened"), [0, 1, 2, 3]);
+    assert.equal(await handle.js("!!document.getElementById('viewer')"), false);
+    assert.deepEqual(result.outputs.map(o => o.bytes.toString("base64")),
+      (await handle.js("window.originals")).map(src => src.split(",")[1]));
+  } finally {
+    off();
+    await handle.send("Fetch.disable");
+  }
+});
+
 test("a virtualized conversation keeps turn 3's image when turn 4 arrives", async t => {
   if (!handle) return t.skip("no Chrome on this machine");
   const threadUrl = "https://muse.ai/thread/virtual";
