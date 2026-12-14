@@ -62,8 +62,8 @@ test("reset dates parse from every format the panel and locale produce", () => {
     const parsed = resetOrdinal(raw, NOW);
     assert.equal(typeof parsed, "number", `"${raw}" should parse to an instant`);
     const date = new Date(parsed);
-    assert.equal(date.getMonth(), 10, `"${raw}" should be November`);
-    assert.equal(date.getDate(), 22, `"${raw}" should be the 22nd`);
+    assert.equal(date.getUTCMonth(), 10, `"${raw}" should be November`);
+    assert.equal(date.getUTCDate(), 22, `"${raw}" should be the 22nd`);
   }
 });
 
@@ -71,7 +71,7 @@ test("a reset date already past rolls to next year", () => {
   // On 2026-11-20, "11月2日" can only mean 2027: this year's reset already happened.
   const parsed = resetOrdinal("11月2日", NOW);
   assert.equal(typeof parsed, "number");
-  assert.equal(new Date(parsed).getFullYear(), 2027, "a past reset must roll forward");
+  assert.equal(new Date(parsed).getUTCFullYear(), 2027, "a past reset must roll forward");
 });
 
 test("an impossible date is rejected rather than silently corrected", () => {
