@@ -35,7 +35,7 @@
 > **[Muse is now available in Hong Kong](https://apps.apple.com/hk/app/muse-from-meta/id6760173601).** In mainland China, sign in to [Muse](https://muse.ai/) before installing and try image and video generation separately — access can differ.
 
 > [!TIP]
-> **1.5.1 supports DSH 0.3.0-rc.2.** Request up to four separate images per round. If only the first arrived at full size, use the image recovery action in Settings → Muse → Generation history. It retrieves existing images without generating again.
+> **1.5.2 fixes periodic stalls when opening chats on Windows.** After you update and restart DSH, Muse cleans up stale read-only reference copies in the background. Original files and generated media stay intact. The version check now admits DSH 0.3.x from 0.3.0-rc.1 onward, including later RCs.
 
 ---
 
@@ -257,6 +257,17 @@ Both generation tools accept a complete `prompt`. To reuse a brief verbatim from
     <td>
       Thanks to <a href="https://github.com/xmiao76"><strong>@xmiao76</strong></a> for tracing a series of failed generations to a stuck Muse page, contributing a fix that lets later tasks recover, and adding regression tests for navigation timeouts.<br>
       <a href="https://github.com/sizhe03/dsh-muse-media/issues/1">Issue #1</a> · <a href="https://github.com/sizhe03/dsh-muse-media/pull/2">Pull request #2</a>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="76">
+      <a href="https://github.com/win165-ai">
+        <img src="https://avatars.githubusercontent.com/u/354303954?v=4&amp;s=96" width="52" height="52" alt="win165-ai">
+      </a>
+    </td>
+    <td>
+      Thanks to <a href="https://github.com/win165-ai"><strong>@win165-ai</strong></a> for using CPU profiles and request timings to trace a Windows stall every 45 seconds to read-only reference copies and testing a cleanup workaround.<br>
+      <a href="https://github.com/sizhe03/dsh-muse-media/issues/6">Issue #6</a> · Fixed in 1.5.2
     </td>
   </tr>
 </table>

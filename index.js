@@ -24,6 +24,7 @@
  */
 
 import {
+  chmodSync,
   copyFileSync,
   mkdirSync,
   createReadStream,
@@ -35,6 +36,7 @@ import {
   readdirSync,
   rmSync,
 } from "node:fs";
+import fs from "node:fs/promises";
 import { join, extname, basename } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { homedir } from "node:os";
@@ -861,13 +863,12 @@ class MuseRuntime {
       /* a settings figure is not worth surfacing an error over */
     }
     try {
-      const { readdir, stat } = await import("node:fs/promises");
       const dir = this.mediaDir();
       let total = 0;
-      for (const entry of await readdir(dir, { withFileTypes: true })) {
+      for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
         if (!entry.isFile()) continue;
         try {
-          total += (await stat(join(dir, entry.name))).size;
+          total += (await fs.stat(join(dir, entry.name))).size;
         } catch {
           /* vanished mid-walk */
         }
@@ -1438,6 +1439,8 @@ class MuseRuntime {
       mkdirSync(localDir);
       const copy = join(localDir, basename(path));
       copyFileSync(path, copy);
+      // Windows copies the source's read-only flag. Only change our private copy.
+      if (process.platform === "win32") chmodSync(copy, 0o600);
       return { path: copy, source: raw };
     }
     if (fileUrl) {
@@ -1670,7 +1673,7 @@ class MuseRuntime {
         catch (error) { this.#log(`任务 ${id} 未能释放未发送的轮次：${error}`); }
       }
       if (this.#activeRefDirs.delete(refDir)) {
-        try { rmSync(refDir, { recursive: true, force: true }); }
+        try { await this.#removeInactiveRefDir(refDir); }
         catch (error) { this.#log(`无法清理任务 ${id} 的临时参考图：${error}`); }
       }
     }
@@ -2434,24 +2437,39 @@ class MuseRuntime {
     }
   }
 
-  /**
-   * Sweep stale reference directories left by interrupted or older runs.
-   */
-  #sweepRefDirs() {
+  // Claim before yielding so background cleanup and manual clear cannot
+  // race each other or delete references still needed by a queued task.
+  async #removeInactiveRefDir(full) {
+    if (this.#activeRefDirs.has(full)) return false;
+    this.#activeRefDirs.add(full);
+    try {
+      // Async rm also handles old read-only copies on Windows Electron (#6).
+      await fs.rm(full, { recursive: true, force: true });
+      return true;
+    } finally {
+      this.#activeRefDirs.delete(full);
+    }
+  }
+
+  async #sweepRefDirs(signal) {
     const dir = this.mediaDir();
     let entries;
     try {
-      entries = readdirSync(dir, { withFileTypes: true });
+      entries = await fs.readdir(dir, { withFileTypes: true });
     } catch {
       return;
     }
     const cutoff = Date.now() - 10 * 60_000;
     for (const entry of entries) {
+      if (signal.aborted) break;
       if (!entry.isDirectory() || !entry.name.startsWith("refs-")) continue;
       const full = join(dir, entry.name);
       if (this.#activeRefDirs.has(full)) continue;
       try {
-        if (statSync(full).mtimeMs < cutoff) rmSync(full, { recursive: true, force: true });
+        const info = await fs.lstat(full);
+        if (!signal.aborted && info.isDirectory() && info.mtimeMs < cutoff) {
+          await this.#removeInactiveRefDir(full);
+        }
       } catch {
         /* leave it for the next sweep */
       }
@@ -2900,13 +2918,6 @@ class MuseRuntime {
     const accounts = this.#accounts.list();
     const selectedId = this.#accounts.selectedId;
     const located = locateChrome(config.chromePath);
-    // Sweeping here keeps the media directory tidy without its own timer: the card
-    // polls the snapshot, and the sweep is a cheap directory read.
-    try {
-      this.#sweepRefDirs();
-    } catch {
-      /* housekeeping must not break the snapshot */
-    }
     return {
       memoryRule: { name: SIDE_CHAT_RULE.name, text: SIDE_CHAT_RULE.text },
       videoRule: { name: VIDEO_RULE.name, text: VIDEO_RULE.text },
@@ -3334,7 +3345,7 @@ class MuseRuntime {
    * the file; the count is returned so the settings card can say what happened
    * rather than just emptying the figure.
    */
-  clearMedia() {
+  async clearMedia() {
     const dir = this.mediaDir();
     let removed = 0;
     let bytes = 0;
@@ -3347,12 +3358,12 @@ class MuseRuntime {
         if (entry.isDirectory()) {
           // Reference scratch directories are per-task and carry nothing the user
           // asked to keep, so they go with the clear.
-          if (entry.name.startsWith("refs-") && !this.#activeRefDirs.has(full)) {
+          if (entry.name.startsWith("refs-")) {
             try {
-              rmSync(full, { recursive: true, force: true });
-              removed += 1;
-            } catch {
+              if (await this.#removeInactiveRefDir(full)) removed += 1;
+            } catch (error) {
               failed += 1;
+              why ??= error instanceof Error ? error.message : String(error);
             }
           }
           continue;
@@ -3428,9 +3439,6 @@ class MuseRuntime {
    * must not surface as an error the user has to dismiss.
    */
   #quotaRefreshTimer;
-  /** Refreshes the profile/media size caches off the request path. */
-  #sizeCacheTimer;
-
   maintain() {
     const stopReaper = this.#browser.startIdleReaper();
     /**
@@ -3442,14 +3450,23 @@ class MuseRuntime {
      * keeps that from accumulating across restarts.
      */
     void this.#browser.reapOrphans().catch(() => {});
-    // Prime the size caches once, then keep them warm off the main thread.
-    void this.#refreshSizeCaches();
-    if (this.#sizeCacheTimer === undefined) {
-      const timer = setInterval(() => void this.#refreshSizeCaches(), 10 * 60_000);
-      timer.unref?.();
-      this.#sizeCacheTimer = timer;
-    }
     if (this.#quotaRefreshTimer !== undefined) return stopReaper;
+
+    // Sweep once on startup and at most once per ten minutes. A locked
+    // directory can wait for the next pass, independently of UI polling.
+    const housekeeping = new AbortController();
+    let sweeping = false;
+    const maintainFiles = () => {
+      void this.#refreshSizeCaches();
+      if (sweeping) return;
+      sweeping = true;
+      void this.#sweepRefDirs(housekeeping.signal)
+        .catch(error => this.#log(`临时参考图清理失败：${error}`))
+        .finally(() => { sweeping = false; });
+    };
+    const filesTimer = setInterval(maintainFiles, 10 * 60_000);
+    filesTimer.unref?.();
+    maintainFiles();
 
     const tick = () => {
       void (async () => {
@@ -3488,6 +3505,8 @@ class MuseRuntime {
 
     return () => {
       stopReaper?.();
+      housekeeping.abort();
+      clearInterval(filesTimer);
       if (this.#quotaRefreshTimer !== undefined) {
         clearInterval(this.#quotaRefreshTimer);
         this.#quotaRefreshTimer = undefined;
@@ -3815,7 +3834,7 @@ export function apply(ctx, config) {
                  * announced it and cost real quota to produce.
                  */
                 case "clear-media":
-                  return json(res, 200, runtime.clearMedia());
+                  return json(res, 200, await runtime.clearMedia());
                 /** Write settings changes through the Host's config editor. */
                 case "save-settings":
                   return json(res, 200, await runtime.updateSettings(asRecord(body).settings));

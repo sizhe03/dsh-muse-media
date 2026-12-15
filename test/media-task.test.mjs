@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import fs from "node:fs/promises";
 import { Readable } from "node:stream";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -90,6 +91,14 @@ function fixture(t, config = {}, accounts = [{ id: "acc-01", label: "Studio", st
   });
   return {
     state, root, page, registry, attachments: services.attachments,
+    async accounts() {
+      const url = "/plugins/dsh-muse-media/accounts";
+      let result;
+      const req = { method: "GET", url, headers: { host: "localhost" },
+        socket: { localAddress: "127.0.0.1", remoteAddress: "127.0.0.1" } };
+      await routes.get(url)(req, { setHeader() {}, end(data) { result = JSON.parse(data); } });
+      return result;
+    },
     async restart() {
       await nextTurn();
       for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
@@ -390,6 +399,88 @@ test("invalid second reference preserves all 40 journal entries and removes part
   }
   assert.deepEqual(readdirSync(join(f.root, "media")), []);
   assert.equal(f.state.sends, 0);
+});
+
+test("accounts polls never clean references, even while a stale directory is locked (#6)", { timeout: 10_000 }, async t => {
+  const f = fixture(t);
+  const dir = join(f.root, "media", "refs-locked");
+  mkdirSync(dir, { recursive: true });
+  const old = new Date(Date.now() - 3600_000);
+  utimesSync(dir, old, old);
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const rm = fs.rm;
+  let attempts = 0;
+  t.mock.method(fs, "rm", async (path, options) => {
+    if (path !== dir) return rm(path, options);
+    attempts++;
+    started.resolve();
+    await release.promise;
+    throw Object.assign(new Error("locked"), { code: "EPERM" });
+  });
+  await f.restart();
+  await started.promise;
+  try {
+    assert.equal((await f.accounts()).accounts.length, 1);
+    assert.ok(existsSync(dir));
+  } finally {
+    release.resolve();
+  }
+  await nextTurn();
+  for (let i = 0; i < 3; i++) await f.accounts();
+  assert.equal(attempts, 1);
+  assert.ok(existsSync(dir));
+  const manual = await f.picker("", "clear-media");
+  assert.equal(manual.failed, 1);
+  assert.match(manual.error, /locked/);
+});
+
+test("startup sweeps only stale reference copies, and manual clear handles fresh read-only copies", { timeout: 10_000 }, async t => {
+  const f = fixture(t);
+  const media = join(f.root, "media");
+  const stale = join(media, "refs-old");
+  const fresh = join(media, "refs-fresh");
+  const other = join(media, "unrelated");
+  const old = new Date(Date.now() - 3600_000);
+  for (const dir of [stale, fresh, other]) {
+    mkdirSync(join(dir, "local-1"), { recursive: true });
+    const copy = join(dir, "local-1", "copy.jpg");
+    writeFileSync(copy, "data");
+    if (dir !== other) chmodSync(copy, 0o444);
+    if (dir !== fresh) utimesSync(dir, old, old);
+  }
+  await f.restart();
+  for (let i = 0; i < 200 && existsSync(stale); i++) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.ok(!existsSync(stale));
+  assert.ok(existsSync(fresh));
+  assert.ok(existsSync(other));
+  const result = await f.picker("", "clear-media");
+  assert.equal(result.removed, 1);
+  assert.equal(result.failed, 0);
+  assert.ok(!existsSync(fresh));
+  assert.ok(existsSync(other));
+});
+
+test("read-only source stays read-only and task cleanup removes only its copy", async t => {
+  const f = fixture(t);
+  const source = join(f.root, "original.jpg");
+  writeFileSync(source, "original");
+  chmodSync(source, 0o444);
+  let copy;
+  try {
+    f.page("attachFiles", async ([path]) => {
+      copy = path;
+      if (process.platform === "win32") assert.ok(statSync(path).mode & 0o200);
+      return { attached: 1 };
+    });
+    f.page("waitMedia", async () => image);
+    await f.registry.get("muse_draw_image").execute({ prompt: "test", image: source });
+    assert.ok(copy && !existsSync(copy));
+    assert.equal(statSync(source).mode & 0o200, 0);
+    assert.equal(readFileSync(source, "utf8"), "original");
+  } finally {
+    chmodSync(source, 0o600);
+  }
 });
 
 test("a busy page still rejects invalid input promptly and keeps valid queued references available", { timeout: 5000 }, async t => {

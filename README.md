@@ -33,7 +33,7 @@
 > **[Muse 已在中国香港上线](https://apps.apple.com/hk/app/muse-from-meta/id6760173601)。** 中国大陆用户请在安装前先登录 [Muse 网页](https://muse.ai/)，分别试用需要的生图和视频功能，两项权限可能不同。
 
 > [!TIP]
-> **1.5.1 支持 DSH 0.3.0-rc.2。** 一轮最多请求 4 张独立图片。如果第 1 张是原图、后几张只有 498 像素，请在「设置 → Muse → 生成记录」里点 **补取本轮图片**。无需重新生成。
+> **1.5.2 修复了 Windows 上打开对话时的周期性卡顿。** 更新并重启 DSH 后，插件会在后台清理残留的只读参考图副本，保留原图和生成结果。DSH 0.3 系列从 rc.1 起按范围匹配，后续 RC 可直接通过版本检查。
 
 ---
 
@@ -255,6 +255,17 @@ https://raw.githubusercontent.com/sizhe03/dsh-muse-media/main/market-index.json
     <td>
       感谢 <a href="https://github.com/xmiao76"><strong>@xmiao76</strong></a> 查明了 Muse 页面卡死后后续生成任务为何接连失败，并提交了页面自动恢复修复和导航超时回归测试。<br>
       <a href="https://github.com/sizhe03/dsh-muse-media/issues/1">问题 #1</a> · <a href="https://github.com/sizhe03/dsh-muse-media/pull/2">修复 #2</a>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="76">
+      <a href="https://github.com/win165-ai">
+        <img src="https://avatars.githubusercontent.com/u/354303954?v=4&amp;s=96" width="52" height="52" alt="win165-ai">
+      </a>
+    </td>
+    <td>
+      感谢 <a href="https://github.com/win165-ai"><strong>@win165-ai</strong></a> 通过 CPU 采样和请求耗时对比，查明 Windows 上每隔 45 秒卡顿的原因，并验证了清理只读参考图副本的办法。<br>
+      <a href="https://github.com/sizhe03/dsh-muse-media/issues/6">问题 #6</a> · 1.5.2 修复
     </td>
   </tr>
 </table>
