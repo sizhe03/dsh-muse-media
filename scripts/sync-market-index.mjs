@@ -7,7 +7,6 @@
 //
 // It is idempotent — running it twice adds nothing the second time.
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
-import { execFileSync } from "node:child_process";
 
 const INDEX = "market-index.json";
 const PACKAGE_NAME = "dsh-muse-media";
@@ -31,14 +30,15 @@ const listed = plugin.versions.map((entry) => entry.version);
 console.log("package version:", pkg.version);
 console.log("listed versions:", listed.join(", "));
 
-if (listed.includes(pkg.version)) {
+const verified = process.argv[2] === "--verified-registry";
+if (!verified && listed.includes(pkg.version)) {
   console.log(`\n${pkg.version} is already listed; nothing to add`);
 } else {
   /* ---- wait for npm to have the version ---- */
   const deadline = Date.now() + 3 * 60_000;
-  let registry;
+  let registry = verified ? JSON.parse(readFileSync(process.argv[3], "utf8")) : undefined;
 
-  while (Date.now() < deadline) {
+  while (!registry && Date.now() < deadline) {
     const response = await fetch(`https://registry.npmjs.org/${PACKAGE_NAME}`, {
       headers: { Accept: "application/json" },
     });
@@ -55,7 +55,7 @@ if (listed.includes(pkg.version)) {
 
   if (registry === undefined) {
     console.error(`\n${pkg.version} never appeared on npm.`);
-    console.error("Publish first:  npm publish");
+    console.error("Check the publish workflow and npm availability before retrying.");
     console.error("The index is unchanged, so Discover keeps serving the previous version.");
     process.exit(1);
   }
@@ -69,16 +69,25 @@ if (listed.includes(pkg.version)) {
 
   /* ---- append, with the timestamp npm recorded ---- */
   const publishedAt = registry.time[pkg.version];
-  plugin.versions.push({
+  if (!Number.isFinite(Date.parse(publishedAt))) throw new Error("Invalid npm publish time");
+  const entry = {
     version: pkg.version,
     // Unix seconds as an integer: the validator rejects ISO strings and millisecond values.
     publishTimestamp: Math.floor(new Date(publishedAt).getTime() / 1000),
     source: { type: "npm" },
     engines: { dsh },
-  });
-
-  writeFileSync(INDEX, `${JSON.stringify(index, null, 2)}\n`, "utf8");
-  console.log(`\nadded ${pkg.version} (published ${publishedAt})`);
+  };
+  if (listed.includes(pkg.version)) {
+    const matches = plugin.versions.filter(v => v.version === pkg.version);
+    if (matches.length !== 1 || matches[0].publishTimestamp !== entry.publishTimestamp ||
+        matches[0].source?.type !== "npm" || matches[0].engines?.dsh !== dsh) {
+      throw new Error("Existing index entry does not match npm");
+    }
+  } else {
+    plugin.versions.push(entry);
+    writeFileSync(INDEX, `${JSON.stringify(index, null, 2)}\n`, "utf8");
+    console.log(`\nadded ${pkg.version} (published ${publishedAt})`);
+  }
 }
 
 /* ---- validate with the Host's own parser, when it is available ---- */
@@ -101,30 +110,6 @@ if (existsSync(validator)) {
   console.log("\nvalidator not available (no Host checkout); skipped");
 }
 
-/* ---- remind about the commit ---- */
-let dirty = "";
-try {
-  dirty = execFileSync("git", ["status", "--porcelain", INDEX], { encoding: "utf8" }).trim();
-} catch {
-  /* not a git checkout */
-}
-
-if (dirty !== "") {
-  console.log("\nNext:");
-  /**
-   * The index commit comes after the release, not with it.
-   *
-   * This script can only run once npm serves the version, which happens when the tag workflow publishes. So by the time the index is generated,
-   * the version commit is already tagged and the release is out. Folding the index into that commit is no longer possible, and pushing the bump
-   * before the tag would put a commit on `main` that the index test fails by design.
-   *
-   * What the guide does instead: tag the bump, push only the tag, let the workflow publish, then commit the synced index and push it. `main` never
-   * carries a knowingly failing commit.
-   */
-  console.log("  git add market-index.json CHANGELOG.md package.json");
-  console.log(`  git commit -m "${pkg.version}: sync the market index"`);
-  console.log("  git push");
-  console.log("");
-  console.log("  This commit goes to main after the release published. Pushing the bump before");
-  console.log("  tagging would fail the index test on a branch build, by design.");
+if (!verified) {
+  console.log("For manual recovery, review git diff -- market-index.json before committing.");
 }

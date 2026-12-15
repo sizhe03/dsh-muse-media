@@ -1,21 +1,4 @@
-# Publish to npm from a tag, using OpenID Connect instead of a stored token.
-#
-# There is no NPM_TOKEN here: GitHub mints a short-lived OIDC identity for this exact workflow in this
-# exact repository, npm verifies it, and that is the whole credential.
-#
-# Publishing is gated. The variable NPM_PUBLISH_ENABLED must be "true" (repository settings → Secrets
-# and variables → Actions → Variables) for the publish step to run. While it is unset, a tag still
-# validates and reports, and publishes nothing.
-#
-# Why the gate: OIDC publishing only works once a trusted publisher is configured on npmjs.com, and
-# that page refuses to save until the npm account has 2FA with a hardware key. Until then a tag would
-# run npm publish with no credential and fail, which is a worse outcome than not trying.
-#
-# Turning it on later:
-#   1. On npmjs.com → package dsh-muse-media → Settings → Trusted Publisher → GitHub Actions:
-#      user sizhe03, repository dsh-muse-media, workflow publish.yml, allow npm publish.
-#   2. Add the variable NPM_PUBLISH_ENABLED = true.
-#   3. Bump the version, commit, then push a matching v* tag.
+# Push only the approved release tag. npm uses OIDC. Only finalize writes to GitHub.
 name: publish
 
 on:
@@ -23,11 +6,18 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      rehearse_oidc:
+        description: "Publish a real throwaway oidc-test prerelease from a branch"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
-  # Required for the OIDC token exchange.
-  id-token: write
+
+concurrency:
+  group: muse-release-${{ github.event_name }}
+  cancel-in-progress: false
 
 jobs:
   verify:
@@ -36,6 +26,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-node@v5
         with:
@@ -56,6 +48,9 @@ jobs:
             exit 1
           fi
           echo "tag and manifest agree on $PKG"
+
+      - name: Preview the release notes
+        run: node scripts/release.mjs notes >> "$GITHUB_STEP_SUMMARY"
 
       - name: Package parses
         run: node --check index.js && node --check client.js
@@ -92,19 +87,15 @@ jobs:
 
   publish:
     needs: verify
-    # Two conditions, both required:
-    #
-    #   1. the switch is on, and
-    #   2. a version tag was pushed.
-    #
-    # The second one is not redundant. Without it, dispatching the workflow by hand to rehearse OIDC
-    # also enters this job; it survives only because the registry check below happens to skip an
-    # already-published version. A rehearsal should not walk into the release job at all, and "a
-    # release happens when a tag is pushed" is the rule the switch was always assumed to carry.
+    permissions:
+      contents: read
+      id-token: write
     if: vars.NPM_PUBLISH_ENABLED == 'true' && github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-node@v5
         with:
@@ -115,13 +106,10 @@ jobs:
         # Same reason as in the rehearsal: Node 22 ships npm 10, which cannot do the OIDC exchange.
         run: npm install --global "npm@^11.5.1"
 
-      - name: Check whether this version is already on the registry
-        # A branch release usually publishes by hand, then tags the commit that carries the synced
-        # index. With the switch on, that tag would arrive here and try to publish a version that
-        # already exists — a red tag workflow on every normal release.
-        #
-        # The registry answers this anonymously: 200 for a published version, 404 for one that is not.
-        # So the job can decide without any credential, which matters because it must not need one.
+      - name: Check tag and main before publishing
+        run: bash scripts/finish-release.sh preflight
+
+      - name: Skip the npm write on a retry
         id: registry
         run: |
           VERSION="$(node -p "require('./package.json').version")"
@@ -146,30 +134,29 @@ jobs:
         if: steps.registry.outputs.publish == 'true'
         run: npm publish --provenance --access public
 
-      - name: Report
-        run: |
-          if [ "${{ steps.registry.outputs.publish }}" = "true" ]; then
-            echo "$(node -p "require('./package.json').version") published through OIDC"
-          else
-            echo "already published earlier; this tag only verified"
-          fi
+  finalize:
+    needs: publish
+    if: github.event_name == 'push' && github.ref_type == 'tag' && needs.publish.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+      - name: Install npm with verified attestation bundle output
+        run: npm install --global --ignore-scripts npm@12.2.2
+      - name: Verify npm, sync the market index and publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/finish-release.sh publish
 
-  # ---------------------------------------------------------------------------
-  # OIDC rehearsal.
-  #
-  # Publishes a prerelease to a non-`latest` tag, with no npm write token in the environment, purely to
-  # find out whether the trusted-publisher connection works. This exists because a real release cannot
-  # answer that question: a release commit must already carry a synced market index, and the index can
-  # only be built after the version is on the registry — so a release tag would try to publish twice.
-  #
-  # Nothing here affects what users install. `latest` is untouched, the DSH market index is untouched,
-  # and the version number is a throwaway that can never collide with a release: it is minted from the
-  # run id, not written into package.json.
-  #
-  # Manual only, on a branch: a tag must never reach this job.
-  # ---------------------------------------------------------------------------
   oidc-rehearsal:
-    if: github.event_name == 'workflow_dispatch' && github.ref_type == 'branch'
+    if: github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && inputs.rehearse_oidc
     runs-on: ubuntu-latest
     permissions:
       contents: read

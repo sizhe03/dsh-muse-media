@@ -47,37 +47,29 @@ Harness 版本：0.2.2-rc.5
 
 在仓库根目录运行 `npm run check` 检查语法并执行测试，用 `npm pack --dry-run` 核对打包内容。分支推送和 PR 会运行 CI。页面测试会在 Chrome 中运行本地测试页面，涉及真实 Muse 网页布局的改动还需要在真实账号验证。
 
-维护者同意发版后，按下面的顺序执行。**顺序不能变**：市场索引记录的是 npm 上的实际发布时间，只能在该版本可从 npm 下载之后生成；而 npm 上的版本由标签工作流发布。
+### 维护者发布
 
-1. **更新包版本和 CHANGELOG**，跑一次 `npm test` 确认整个测试集通过，然后提交。
-2. **给这个提交打 `v*` 标签，只推标签**（`git push origin v1.3.4`，不要同时推 `main`）。工作流开始验证并用 OIDC 发布。**此时远端 `main` 仍停在上一版，所以分支 CI 保持绿色。**
-3. **确认 npm 能安装这个确切版本**，并核对来源证明。
-4. **运行 `node scripts/sync-market-index.mjs`**，提交更新后的索引，然后把这两个提交一起推到 `main`。
+1. 获得发布确认后，从最新的 `main` 更新包版本和 `CHANGELOG.md`。为新版本单独写一节，标题格式为 `## [X.Y.Z] — YYYY-MM-DD`。这一节会直接出现在 GitHub Release 中。工作流文件如有变化，请先单独合入 `main`。
+2. 运行 `npm test`，用 `node scripts/release.mjs notes` 预览说明。提交后只推送对应的标签，例如 `git tag vX.Y.Z` 和 `git push origin vX.Y.Z`。请把 X.Y.Z 换成实际版本号，暂时保留本地版本提交。
+3. 在 [publish 工作流](https://github.com/sizhe03/dsh-muse-media/actions/workflows/publish.yml) 查看结果。开启 `NPM_PUBLISH_ENABLED` 后，标签推送依次触发测试、OIDC 发布和 `finalize`。后者会安装指定版本，验证 npm 签名、来源提交和包摘要，将发布提交及市场索引快进推到 `main`，再创建 GitHub Release。
+4. 等 `finalize` 成功后执行 `git pull --ff-only origin main`，检查最新发行版和市场索引。社区市场可能稍后才刷新。
 
-第 4 步容易被忽略，因为前三步都不需要它。**漏掉它，安装不受影响，但插件市场和 Discover 会一直展示旧版本**——索引不会自己变。
+**中途失败时**，先看失败步骤。npm 已发布时，可对原标签运行 **Re-run failed jobs**。已存在的发行说明会保留。若主分支已分叉或不允许自动推送，请保留标签，将发布提交与索引一起合入最新主分支。手动恢复可用 `node scripts/sync-market-index.mjs` 同步索引并核对差异，再用 `node scripts/release.mjs notes` 生成发行说明。不要移动标签或重复发布 npm 包。
 
-`publish` 作业只在**推送版本标签**时执行；手动触发只运行演练，不会进入发布作业。即使重复推送同一个标签，registry 检查也会拦下二次发布。
-
-需要单独验证 OIDC 通路时，手动触发工作流运行 `oidc-rehearsal`：它用一个一次性的预发布版本号发布到 `oidc-test` 标签下，不触碰 `latest`，不影响市场索引，也不消耗正式版本号。
-
-普通文档更新直接提交即可。
+手动运行工作流默认只测试和预览。只有在分支上明确勾选 `rehearse_oidc` 才会真实发布一个 `oidc-test` 预发布包，保留 `latest` 和市场索引。
 
 ## Development and releases
 
-Run `npm run check` for syntax and tests, then `npm pack --dry-run` to inspect the package. CI runs on branch pushes and pull requests. The browser tests use local fixtures in Chrome. Verify changes that depend on Muse’s live markup against the actual site as well.
+Run `npm run check` and `npm pack --dry-run`. Branch pushes and pull requests run CI. Browser tests use local fixtures. Check changes to live Muse markup with a real account too.
 
-A release requires maintainer approval. The order matters: the market index records npm's real publish time, so it can only be built once the version is downloadable, and the version reaches npm through the tag workflow.
+1. After maintainer approval, start from current `main`. Land workflow edits separately first. Bump the version and add a dedicated `## [X.Y.Z] — YYYY-MM-DD` section to `CHANGELOG.md`.
+2. Run `npm test` and preview the public notes with `node scripts/release.mjs notes`. Commit, tag that commit and push only the matching tag with `git push origin vX.Y.Z`.
+3. With `NPM_PUBLISH_ENABLED` enabled, [publish](https://github.com/sizhe03/dsh-muse-media/actions/workflows/publish.yml) verifies the tag and publishes via OIDC. The `finalize` job installs the exact package, verifies signatures, provenance and digest, fast-forwards `main` with the release and market index, and creates the GitHub Release.
+4. Once it succeeds, run `git pull --ff-only origin main` and check the release and index. Community discovery may refresh later.
 
-1. **Bump the version, update the CHANGELOG, run `npm test`, and commit.**
-2. **Tag that commit and push only the tag** (`git push origin v1.3.4`, not `main` alongside it). The workflow verifies and publishes through OIDC. Remote `main` still points at the previous release, so branch CI stays green throughout.
-3. **Confirm npm can serve that exact version**, and check its provenance attestation.
-4. **Run `node scripts/sync-market-index.mjs`**, commit the synced index, and push both commits to `main`.
+If npm has already published, use **Re-run failed jobs** on the original tag run. Existing releases are preserved. If the branch diverged or repository rules block the push, integrate the tagged changes and updated index together on current `main`. For manual recovery use `node scripts/sync-market-index.mjs`, review the diff and use `node scripts/release.mjs notes` for the release body. Keep the original tag and npm version.
 
-Step 4 is the one that gets forgotten, because nothing before it needs it. Skip it and installs still work, but the plugin market and Discover keep advertising the previous version — the index does not update itself.
-
-The `publish` job runs only when a version tag is pushed; a manual dispatch rehearses and never enters it. Re-pushing the same tag cannot double-publish, because the job asks the registry first.
-
-To exercise OIDC on its own, dispatch the workflow: `oidc-rehearsal` publishes a throwaway prerelease under the `oidc-test` tag, leaving `latest` and the market index untouched, and costing no release number.
+Manual runs default to tests and a preview. Explicitly selecting `rehearse_oidc` on a branch publishes a real throwaway prerelease under `oidc-test`, leaving `latest` and the market index untouched.
 
 ## 许可
 
