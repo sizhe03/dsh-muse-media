@@ -840,3 +840,133 @@ test("a repeated prompt with no attachment in the newest round reports zero, not
   const count = evidence === undefined ? 0 : evidence.count;
   assert.equal(count, 0, "the newest round has no attachments, so the older count must not leak in");
 });
+
+test("Stage 06: synthetic local Chrome pages distinguish video timeout stages without leaking URLs or IDs", async (t) => {
+  if (handle === undefined) return t.skip("no Chrome on this machine");
+  const url = "https://muse.ai/thread/synthetic-vid-diag";
+  const secretSrc = "https://secret-media.example.test/private-clip-999.mp4?token=abc123";
+  const userTurn = (id, inner = "") =>
+    `<div data-message-item data-message-role="user" data-message-id="${id}"><div class="hatch-chat-groupable-bubble chat-user-bubble">prompt ${id}</div>${inner}</div>`;
+  const assistantTurn = (id, inner = "") =>
+    `<section data-message-item data-message-role="assistant" data-message-id="${id}">${inner}</section>`;
+  const videoNode = (src = "", testId = "hatch-chat-attachment-presentation-video") =>
+    `<div data-testid="${testId}"><video${src ? ` src="${src}"` : ""}></video></div>`;
+
+  const runScenario = async (html, { overrideAttachments, fetchImpl, savedRound = { threadUrl: url, messageId: "u-cur", turn: 2 } } = {}) => {
+    await run(`<body><main>${html}</main></body>`, pageSnapshot);
+    const page = new MusePage(handle);
+    const origSnap = page.snapshot.bind(page);
+    t.mock.method(page, "snapshot", async (deadline) => {
+      const snap = await origSnap(deadline);
+      return {
+        ...snap,
+        href: url,
+        ...(overrideAttachments ? { attachments: overrideAttachments(snap.attachments) } : {}),
+      };
+    });
+    if (fetchImpl) {
+      t.mock.method(page, "fetchMedia", fetchImpl);
+    }
+    let caught;
+    try {
+      await page.waitMedia({ users: [], agents: [], attachments: [] }, {
+        kind: "video",
+        savedRound,
+        deadline: Date.now() + 2_200,
+      });
+    } catch (err) {
+      caught = err;
+    }
+    assert.ok(caught, "expected MEDIA_TIMEOUT");
+    assert.equal(caught.code, "MEDIA_TIMEOUT");
+    assert.ok(caught.mediaDiagnostic, "expected concise mediaDiagnostic on video timeout");
+    // Ensure zero leakage of secret URL, token, thread ID, message ID, or email in diagnostic block
+    const diagBracket = caught.message.match(/\[stage=[^\]]+\]/)?.[0] ?? "";
+    assert.ok(diagBracket.length > 0, "timeout message must include concise stage bracket");
+    assert.doesNotMatch(diagBracket, /secret-media|private-clip|token=abc123|synthetic-vid-diag|u-cur|u-old|@/);
+    return caught;
+  };
+
+  // 1) No player appeared
+  const noPlayer = await runScenario(
+    userTurn("u-old") + userTurn("u-cur") + assistantTurn("a-cur", "<div>Rendering...</div>"),
+  );
+  assert.equal(noPlayer.mediaDiagnostic.stage, "no-player");
+  assert.equal(noPlayer.mediaDiagnostic.turn, 0);
+  assert.equal(noPlayer.mediaDiagnostic.foreign, 0);
+  assert.match(noPlayer.message, /未出现新的视频播放器/);
+
+  // 2) Player element exists in current turn, but has no src/currentSrc
+  const noSource = await runScenario(
+    userTurn("u-old") + userTurn("u-cur") + assistantTurn("a-cur", videoNode("")),
+  );
+  assert.equal(noSource.mediaDiagnostic.stage, "player-no-source");
+  assert.equal(noSource.mediaDiagnostic.turn, 1);
+  assert.match(noSource.message, /已出现播放器但无可用视频源/);
+
+  // 3a) Candidate attribution mismatch — video belongs to an earlier turn
+  const wrongTurn = await runScenario(
+    userTurn("u-old") + assistantTurn("a-old", videoNode(secretSrc)) + userTurn("u-cur") + assistantTurn("a-cur", "<div>Wait</div>"),
+  );
+  assert.equal(wrongTurn.mediaDiagnostic.stage, "attribution-mismatch");
+  assert.equal(wrongTurn.mediaDiagnostic.turn, 0);
+  assert.equal(wrongTurn.mediaDiagnostic.foreign, 1);
+  assert.match(wrongTurn.message, /归属与本轮不符/);
+
+  // 3b) Candidate attribution mismatch — video is inside the user bubble
+  const inUser = await runScenario(
+    userTurn("u-old") + userTurn("u-cur", videoNode(secretSrc)) + assistantTurn("a-cur", "<div>Wait</div>"),
+  );
+  assert.equal(inUser.mediaDiagnostic.stage, "attribution-mismatch");
+  assert.equal(inUser.mediaDiagnostic.turn, 0);
+  assert.equal(inUser.mediaDiagnostic.foreign, 1);
+
+  // 4a) Player has src, but dimensions remain 0x0 (unsettled) — never fetched
+  const unsettled = await runScenario(
+    userTurn("u-old") + userTurn("u-cur") + assistantTurn("a-cur", videoNode(secretSrc)),
+    {
+      fetchImpl: () => assert.fail("unsettled 0x0 video must not be fetched"),
+    },
+  );
+  assert.equal(unsettled.mediaDiagnostic.stage, "size-unsettled");
+  assert.equal(unsettled.mediaDiagnostic.tries, 0);
+  assert.ok(unsettled.mediaDiagnostic.unsettled >= 1);
+
+  // 4b) Player has settled dimensions, fetchMedia fails and exhausts retry budget (MAX_FETCH_ATTEMPTS = 3)
+  let failedReads = 0;
+  const fetchFailed = await runScenario(
+    userTurn("u-old") + userTurn("u-cur") + assistantTurn("a-cur", videoNode(secretSrc)),
+    {
+      overrideAttachments: (rows) => rows.map((r) => ({ ...r, width: 640, height: 360 })),
+      fetchImpl: async function () {
+        failedReads += 1;
+        this.lastMediaFetchCode = "http-4xx";
+        return undefined;
+      },
+    },
+  );
+  assert.equal(failedReads, 3, "video fetch must honor MAX_FETCH_ATTEMPTS=3 retry budget");
+  assert.equal(fetchFailed.mediaDiagnostic.stage, "fetch-failed");
+  assert.equal(fetchFailed.mediaDiagnostic.tries, 3);
+  assert.equal(fetchFailed.mediaDiagnostic.failed, 3);
+  assert.equal(fetchFailed.mediaDiagnostic.exhausted, 1);
+  assert.equal(fetchFailed.mediaDiagnostic.fetch, "http-4xx");
+
+  // 5) Unsupported format — server returns text/html or image/png even on a .mp4 URL
+  let formatReads = 0;
+  const unsupported = await runScenario(
+    userTurn("u-old") + userTurn("u-cur") + assistantTurn("a-cur", videoNode(secretSrc)),
+    {
+      overrideAttachments: (rows) => rows.map((r) => ({ ...r, width: 640, height: 360 })),
+      fetchImpl: async () => {
+        formatReads += 1;
+        return { bytes: Buffer.from("<html>blocked</html>"), mime: "text/html", size: 20, receivedAt: Date.now() };
+      },
+    },
+  );
+  assert.equal(formatReads, 3);
+  assert.equal(unsupported.mediaDiagnostic.stage, "unsupported-format");
+  assert.equal(unsupported.mediaDiagnostic.format, 3);
+  assert.equal(unsupported.mediaDiagnostic.exhausted, 1);
+  assert.match(unsupported.message, /取回的文件类型与请求不一致/);
+});

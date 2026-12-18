@@ -621,6 +621,22 @@ test("a failed account usage write preserves the delivered video", async t => {
   assert.deepEqual(readFileSync(result.path), image.bytes);
 });
 
+test("account selection explains the same local reset instant as the quota receipt", async t => {
+  const resetAt = Date.UTC(new Date().getUTCFullYear() + 1, 11, 19, 16, 5, 59);
+  const quota = { usedPct: 2, reset: "12月19日", resetAt, at: Date.now() };
+  const f = fixture(t, {}, [{ id: "acc-01", label: "Studio", status: "ready", quota }]);
+  f.page("readQuota", async () => ({ ...quota }));
+  f.page("waitMedia", async () => image);
+  const expected = new Intl.DateTimeFormat("zh-CN", {
+    year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).format(resetAt);
+  const receipt = await f.quota();
+  const result = await f.draw();
+  assert.equal(receipt.reset, quota.reset);
+  assert.ok(receipt.summary.includes(expected), receipt.summary);
+  assert.ok(result.accountReason.includes(expected), result.accountReason);
+});
+
 test("a failed chat attachment returns a text receipt for the saved image", async t => {
   const f = fixture(t);
   f.page("waitMedia", async () => image);
@@ -1548,4 +1564,846 @@ test("generated media that cannot be saved retains recovery instructions on relo
   assert.match(task.note, /上游已生成.*本地保存失败/);
   assert.match(task.note, /Studio.*Muse 会话/);
   assert.equal(f.state.sends, 1);
+});
+
+test("Stage 06: unknown video task recovers via accounts/recover-task with WebM bytes and zero sends", async (t) => {
+  const webm = readFileSync(new URL("./fixtures/portrait-1s.webm", import.meta.url));
+  const threadUrl = "https://muse.ai/thread/video-recover-ok";
+  const task = {
+    id: "vid-unknown-1",
+    kind: "video",
+    state: "unknown",
+    accountId: "acc-01",
+    prompt: "A short cinematic clip",
+    threadUrl,
+    messageId: "msg-vid-1",
+    turn: 1,
+    note: "等待生成结果超时",
+  };
+  const f = fixture(t, {}, undefined, [task]);
+  const snapshot = await f.accounts();
+  const row = snapshot.history.find((entry) => entry.id === task.id);
+  assert.ok(row, "unknown video task must appear in accounts snapshot");
+  assert.equal(row.recoverable, true);
+  assert.equal(row.reviewable, true);
+  assert.equal(row.canRescan, false);
+
+  f.page("openThread", async (opts) => assert.equal(opts.url, threadUrl));
+  f.page("waitMedia", async (_baseline, opts) => {
+    assert.equal(opts.savedRound?.threadUrl, threadUrl);
+    assert.equal(opts.savedRound?.messageId, task.messageId);
+    assert.equal(opts.savedRound?.turn, 1);
+    return {
+      bytes: webm,
+      mime: "video/webm",
+      kind: "video",
+      threadUrl,
+      messageId: task.messageId,
+      turn: 1,
+      previewOnly: false,
+    };
+  });
+
+  const res = await f.picker("", "recover-task", { taskId: task.id });
+  assert.equal(res.ok, true);
+  const [saved] = f.tasks();
+  assert.equal(saved.state, "delivered");
+  assert.equal(saved.resolvedBy, "muse");
+  assert.equal(saved.kind, "video");
+  assert.deepEqual(readFileSync(saved.media), webm);
+  assert.equal(f.state.sends, 0);
+
+  // muse_read_images must strictly refuse delivered video tasks without sending
+  await assert.rejects(
+    f.registry.get("muse_read_images").execute({ taskId: task.id }),
+    { code: "INVALID_ARGS" },
+  );
+  assert.equal(f.state.sends, 0);
+});
+
+test("Stage 06: unknown video recovery rejects message mismatch and timeout without false delivery or resend", async (t) => {
+  const webm = readFileSync(new URL("./fixtures/portrait-1s.webm", import.meta.url));
+  const threadUrl = "https://muse.ai/thread/video-recover-guard";
+  const task = {
+    id: "vid-unknown-guard",
+    kind: "video",
+    state: "unknown",
+    accountId: "acc-01",
+    prompt: "Guard clip",
+    threadUrl,
+    messageId: "msg-expected",
+    turn: 1,
+  };
+  const f = fixture(t, {}, undefined, [task]);
+  f.page("openThread", async () => {});
+
+  await assert.rejects(f.registry.get("muse_read_images").execute({ taskId: task.id }), {
+    code: "INVALID_ARGS", message: /视频任务.*生成记录.*找回成品.*未发送/,
+  });
+  assert.equal(f.state.sends, 0);
+  assert.equal(f.tasks()[0].state, "unknown");
+
+  // 1) Message ID mismatch -> refused, remains unknown
+  f.page("waitMedia", async () => ({
+    bytes: webm,
+    mime: "video/webm",
+    kind: "video",
+    threadUrl,
+    messageId: "msg-other",
+    turn: 1,
+    previewOnly: false,
+  }));
+  const mismatch = await f.picker("", "recover-task", { taskId: task.id });
+  assert.equal(mismatch.ok, false);
+  assert.match(mismatch.error, /无法确认/);
+  assert.equal(f.tasks()[0].state, "unknown");
+
+  // 2) Wrong media kind (image returned for video task) -> refused, remains unknown
+  f.page("waitMedia", async () => ({
+    bytes: image.bytes,
+    mime: "image/png",
+    kind: "image",
+    threadUrl,
+    messageId: task.messageId,
+    turn: 1,
+    previewOnly: false,
+  }));
+  const wrongKind = await f.picker("", "recover-task", { taskId: task.id });
+  assert.equal(wrongKind.ok, false);
+  assert.match(wrongKind.error, /无法确认/);
+  assert.equal(f.tasks()[0].state, "unknown");
+
+  // 3) Timeout during recovery -> refused, remains unknown, never resent
+  f.page("waitMedia", async () => {
+    throw new MuseFailure("等待生成结果超时（未出现新的视频播放器） [stage=no-player; polls=3]", {
+      code: "MEDIA_TIMEOUT",
+      kind: "timeout",
+      stage: "media",
+    });
+  });
+  const timedOut = await f.picker("", "recover-task", { taskId: task.id });
+  assert.equal(timedOut.ok, false);
+  assert.match(timedOut.error, /未读到这条消息的成品/);
+  assert.equal(f.tasks()[0].state, "unknown");
+  assert.equal(existsSync(join(f.root, "media")), false);
+  assert.equal(f.state.sends, 0);
+});
+
+test("Stage 06: unknown video supports manual task-file association and rejects non-video files", async (t) => {
+  const webm = readFileSync(new URL("./fixtures/portrait-1s.webm", import.meta.url));
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  const task = {
+    id: "vid-manual-link",
+    kind: "video",
+    state: "unknown",
+    accountId: "acc-01",
+    prompt: "Manual attach video",
+    note: "timed out",
+  };
+  const f = fixture(t, {}, undefined, [task]);
+
+  // Reject plain text and PNG image for a video task
+  assert.equal((await f.attach(task.id, Buffer.from("not a video"))).ok, false);
+  assert.equal((await f.attach(task.id, png)).ok, false);
+  assert.equal(f.tasks()[0].state, "unknown");
+
+  // Accept real WebM bytes
+  const ok = await f.attach(task.id, webm);
+  assert.equal(ok.ok, true);
+  const [saved] = f.tasks();
+  assert.equal(saved.state, "delivered");
+  assert.equal(saved.resolvedBy, "local");
+  assert.equal(saved.note, task.note);
+  assert.deepEqual(readFileSync(saved.media), webm);
+  assert.equal(f.state.sends, 0);
+
+  // Duplicate attach after delivery is rejected
+  assert.equal((await f.attach(task.id, webm)).ok, false);
+  // muse_read_images still rejects delivered video tasks
+  await assert.rejects(
+    f.registry.get("muse_read_images").execute({ taskId: task.id }),
+    { code: "INVALID_ARGS" },
+  );
+});
+
+test("Stage 06: checklist message allows round 1 (4 imgs), revision (1 img), new-message revision, and other-account new work", async (t) => {
+  const f = fixture(t, {}, [
+    { id: "acc-01", label: "主号", status: "ready" },
+    { id: "acc-02", label: "备用号", status: "ready" },
+  ]);
+  let turns = 0;
+  f.page("openRevision", async () => {});
+  f.page("waitMedia", async () => {
+    turns += 1;
+    return {
+      ...image,
+      threadUrl: turns <= 3 ? "https://muse.ai/thread/chk-1" : "https://muse.ai/thread/chk-2",
+      messageId: "msg-" + turns,
+      turn: turns <= 3 ? turns : 1,
+    };
+  });
+  const makeExec = (text, userId, callId, branch = "main") => ({
+    callId,
+    rootCallId: callId,
+    agent: {
+      session: {
+        id: branch,
+        deriveMessages: () => [
+          { id: userId, role: "user", source: { kind: "user" }, content: [{ type: "text", text }] },
+          { role: "assistant", content: [{ type: "tool-call", name: "muse_draw_image", id: callId, arguments: "{}" }] },
+        ],
+      },
+    },
+  });
+  const tool = f.registry.get("muse_draw_image");
+  const checklist = "测试插件，重点测试：一次生成四张图片、续改及补取";
+
+  // 1) Round 1: expectedCount=4, roundIndex=1
+  const first = await tool.execute(
+    { prompt: "猫兔熊鹿", expectedCount: 4, roundIndex: 1 },
+    makeExec(checklist, "u-chk", "c-1"),
+  );
+  assert.equal(first.roundIndex, 1);
+  assert.equal(f.state.sends, 1);
+
+  // 2) Same checklist message: revision expectedCount=1, roundIndex=2
+  const second = await tool.execute(
+    { prompt: "改暖光", continueFromTaskId: first.taskId, expectedCount: 1, roundIndex: 2 },
+    makeExec(checklist, "u-chk", "c-2"),
+  );
+  assert.equal(second.roundIndex, 2);
+  assert.equal(f.state.sends, 2);
+
+  // 3) Contrast: brand-new user message "只改光线，其他不变" edits the original task
+  const third = await tool.execute(
+    { prompt: "只改光线，其他不变", continueFromTaskId: first.taskId },
+    makeExec("只改光线，其他不变", "u-new", "c-3"),
+  );
+  assert.ok(third.taskId);
+  assert.equal(f.state.sends, 3);
+
+  // 4) Same checklist message: specify another account to create a new work (NOT a revision)
+  const fourth = await tool.execute(
+    { prompt: "备用号新作品", account: "acc-02" },
+    makeExec(checklist, "u-chk", "c-4"),
+  );
+  assert.equal(fourth.account, "备用号");
+  assert.equal(f.state.sends, 4);
+});
+
+test("Stage 06: constrained first-round-4-then-revise blocks replay, fork, restart, cross-account, concurrency, and tampered parents", async (t) => {
+  const oldDelivered = {
+    id: "old-task",
+    kind: "image",
+    state: "delivered",
+    accountId: "acc-01",
+    prompt: "yesterday art",
+    threadUrl: "https://muse.ai/thread/old-one",
+    messageId: "old-msg",
+    turn: 1,
+    requestKey: "old-unrelated-key",
+  };
+  const oldVideo = {
+    id: "old-vid",
+    kind: "video",
+    state: "delivered",
+    accountId: "acc-01",
+    prompt: "yesterday vid",
+    threadUrl: "https://muse.ai/thread/old-vid",
+    messageId: "old-vmsg",
+    turn: 1,
+  };
+  const f = fixture(
+    t,
+    {},
+    [
+      { id: "acc-01", label: "主号", status: "ready" },
+      { id: "acc-02", label: "备用号", status: "ready" },
+    ],
+    [oldDelivered, oldVideo],
+  );
+  let releaseSecond;
+  let sends = 0;
+  f.page("openRevision", async () => {});
+  f.page("waitMedia", async () => {
+    sends += 1;
+    if (sends === 2) {
+      await new Promise((resolve) => { releaseSecond = resolve; });
+    }
+    return {
+      ...image,
+      threadUrl: "https://muse.ai/thread/r1-thread",
+      messageId: "r1-msg-" + sends,
+      turn: sends,
+    };
+  });
+
+  const instruction = "先一次生成四张图片，再对其中一张续改";
+  const makeExec = (callId, branch = "main") => ({
+    callId,
+    rootCallId: callId,
+    agent: {
+      session: {
+        id: branch,
+        deriveMessages: () => [
+          { id: "u-constrained", role: "user", source: { kind: "user" }, content: [{ type: "text", text: instruction }] },
+          { role: "assistant", content: [{ type: "tool-call", name: "muse_draw_image", id: callId, arguments: "{}" }] },
+        ],
+      },
+    },
+  });
+  const tool = () => f.registry.get("muse_draw_image");
+
+  // Round 1: must be 4 images
+  await assert.rejects(
+    tool().execute({ prompt: "单张", expectedCount: 1 }, makeExec("c-bad")),
+    { code: "INVALID_ARGS" },
+  );
+  const r1 = await tool().execute(
+    { prompt: "A猫 B兔 C熊 D鹿", expectedCount: 4, roundIndex: 1 },
+    makeExec("c-r1"),
+  );
+  assert.equal(f.state.sends, 1);
+
+  // Replay round 1 under different callId, fork, and other account -> all blocked
+  await assert.rejects(
+    tool().execute({ prompt: "重放", expectedCount: 4, roundIndex: 1 }, makeExec("c-r1-replay", "fork-1")),
+    { code: "DUPLICATE_IMAGE_REQUEST" },
+  );
+  await assert.rejects(
+    tool().execute({ prompt: "换号新图", account: "acc-02", expectedCount: 4, roundIndex: 1 }, makeExec("c-r1-acct")),
+    { code: "DUPLICATE_IMAGE_REQUEST" },
+  );
+  // Specifying another account to create a new work (omitting roundIndex/expectedCount) is NOT a revision and is blocked
+  await assert.rejects(
+    tool().execute({ prompt: "换号另开新图", account: "acc-02" }, makeExec("c-r1-acct-new")),
+    { code: "INVALID_ARGS" },
+  );
+
+  // Tampered parent task IDs -> all rejected before send, zero sends
+  await assert.rejects(
+    tool().execute({ prompt: "改不存在", continueFromTaskId: "non-existent", expectedCount: 1 }, makeExec("c-tamp-1")),
+    { code: "REVISION_UNAVAILABLE" },
+  );
+  await assert.rejects(
+    tool().execute({ prompt: "改旧任务", continueFromTaskId: "old-task", expectedCount: 1 }, makeExec("c-tamp-2")),
+    { code: "INVALID_ARGS" },
+  );
+  await assert.rejects(
+    tool().execute({ prompt: "改视频任务", continueFromTaskId: "old-vid", expectedCount: 1 }, makeExec("c-tamp-3")),
+    { code: "INVALID_ARGS" },
+  );
+  // Pinning an unrelated thread in ThreadPicker must not hijack a constrained revision
+  assert.equal((await f.picker("main", "select-thread", { key: "acc-01|https://muse.ai/thread/old-one" })).selected, "acc-01|https://muse.ai/thread/old-one");
+  await assert.rejects(
+    tool().execute({ prompt: "固定对话劫持", continueFromTaskId: r1.taskId, expectedCount: 1 }, makeExec("c-pin-hijack", "main")),
+    { code: "INVALID_ARGS" },
+  );
+  assert.equal((await f.picker("main", "select-thread", { key: null })).selected, null);
+  // Cross-account edit -> rejected
+  await assert.rejects(
+    tool().execute({ prompt: "跨号续改", continueFromTaskId: r1.taskId, account: "acc-02", expectedCount: 1 }, makeExec("c-cross")),
+    { code: "REVISION_ACCOUNT_MISMATCH" },
+  );
+  assert.equal(f.state.sends, 1);
+
+  // Concurrent duplicate revision calls -> first succeeds, second is blocked synchronously!
+  const p1 = tool().execute(
+    { prompt: "只改光线", continueFromTaskId: r1.taskId, expectedCount: 1, roundIndex: 2 },
+    makeExec("c-rev-1", "main"),
+  );
+  const p2 = tool().execute(
+    { prompt: "并发重放续改", continueFromTaskId: r1.taskId, expectedCount: 1 },
+    makeExec("c-rev-2", "fork-2"),
+  );
+  await assert.rejects(p2, { code: "DUPLICATE_IMAGE_REQUEST" });
+  while (!releaseSecond) await nextTurn();
+  releaseSecond();
+  const rev1 = await p1;
+  assert.ok(rev1.taskId);
+  assert.equal(f.state.sends, 2);
+
+  // Chaining a second revision on rev1 in the SAME constrained message -> rejected!
+  await assert.rejects(
+    tool().execute({ prompt: "再改一次", continueFromTaskId: rev1.taskId, expectedCount: 1 }, makeExec("c-chain")),
+    { code: "INVALID_ARGS" },
+  );
+
+  // After restart: replaying round 1 OR replaying the revision (with different callId & prompt) -> BOTH blocked via disk receipts!
+  await f.restart();
+  await assert.rejects(
+    tool().execute({ prompt: "重启重放首轮", expectedCount: 4, roundIndex: 1 }, makeExec("c-post-r1", "fork-3")),
+    { code: "DUPLICATE_IMAGE_REQUEST" },
+  );
+  await assert.rejects(
+    tool().execute({ prompt: "重启重放续改", continueFromTaskId: r1.taskId }, makeExec("c-post-rev", "fork-4")),
+    { code: "DUPLICATE_IMAGE_REQUEST" },
+  );
+  assert.equal(f.state.sends, 2);
+});
+
+test("Stage 06B: test-intro sequential plan blocks duplicate first batch and negated edit blocks follow-up send", async (t) => {
+  const f = fixture(t);
+  f.page("openRevision", async () => {});
+  f.page("waitMedia", async () => ({
+    ...image,
+    threadUrl: "https://muse.ai/thread/s06b-seq",
+    messageId: "m-" + f.state.sends,
+    turn: f.state.sends,
+  }));
+  const makeExec = (text, userId, callId, branch = "main") => ({
+    callId,
+    rootCallId: callId,
+    agent: {
+      session: {
+        id: branch,
+        deriveMessages: () => [
+          { id: userId, role: "user", source: { kind: "user" }, content: [{ type: "text", text }] },
+          { role: "assistant", content: [{ type: "tool-call", name: "muse_draw_image", id: callId, arguments: "{}" }] },
+        ],
+      },
+    },
+  });
+  const tool = f.registry.get("muse_draw_image");
+
+  // 1) "测试插件。请先一次生成四张图片，然后续改第一张。"
+  const seqText = "测试插件。请先一次生成四张图片，然后续改第一张。";
+  await assert.rejects(
+    tool.execute({ prompt: "降为一张", expectedCount: 1 }, makeExec(seqText, "u-seq", "c-1")),
+    { code: "INVALID_ARGS" },
+  );
+  const first = await tool.execute({ prompt: "四张图", expectedCount: 4 }, makeExec(seqText, "u-seq", "c-2"));
+  assert.equal(f.state.sends, 1);
+  await assert.rejects(
+    tool.execute({ prompt: "重复首批", expectedCount: 4 }, makeExec(seqText, "u-seq", "c-3")),
+    { code: "DUPLICATE_IMAGE_REQUEST" },
+  );
+  await assert.rejects(
+    tool.execute({ prompt: "显式1重复首批", expectedCount: 4, roundIndex: 1 }, makeExec(seqText, "u-seq", "c-4")),
+    { code: "DUPLICATE_IMAGE_REQUEST" },
+  );
+  assert.equal(f.state.sends, 1);
+
+  // Explicit follow-up edit of first batch succeeds once
+  const edit = await tool.execute(
+    { prompt: "续改第一张", continueFromTaskId: first.taskId, expectedCount: 1, roundIndex: 2 },
+    makeExec(seqText, "u-seq", "c-5"),
+  );
+  assert.ok(edit.taskId);
+  assert.equal(f.state.sends, 2);
+
+  // 2) Negated follow-up edit: "一次生成四张图片，不要再续改。"
+  const negText = "一次生成四张图片，不要再续改。";
+  const negFirst = await tool.execute(
+    { prompt: "四张图", expectedCount: 4, roundIndex: 1 },
+    makeExec(negText, "u-neg", "c-6"),
+  );
+  assert.equal(f.state.sends, 3);
+  await assert.rejects(
+    tool.execute(
+      { prompt: "违规续改", continueFromTaskId: negFirst.taskId, expectedCount: 1, roundIndex: 2 },
+      makeExec(negText, "u-neg", "c-7"),
+    ),
+    { code: "INVALID_ARGS" },
+  );
+  assert.equal(f.state.sends, 3);
+});
+
+test("Stage 06B: fresh single-edit message allows one send, preserves slot on local failure, and blocks all replays", async (t) => {
+  const otherImg = {
+    id: "other-img",
+    kind: "image",
+    state: "delivered",
+    accountId: "acc-01",
+    prompt: "another image",
+    threadUrl: "https://muse.ai/thread/other-img",
+    messageId: "m-other",
+    turn: 1,
+  };
+  const oldVid = {
+    id: "old-vid",
+    kind: "video",
+    state: "delivered",
+    accountId: "acc-01",
+    prompt: "video",
+    threadUrl: "https://muse.ai/thread/old-vid",
+    messageId: "m-vid",
+    turn: 1,
+  };
+  const f = fixture(
+    t,
+    {},
+    [
+      { id: "acc-01", label: "主号", status: "ready" },
+      { id: "acc-02", label: "备用号", status: "ready" },
+    ],
+    [otherImg, oldVid],
+  );
+  let releaseEdit;
+  f.page("openRevision", async () => {});
+  f.page("waitMedia", async () => {
+    if (f.state.sends === 2) {
+      await new Promise((resolve) => { releaseEdit = resolve; });
+    }
+    return {
+      ...image,
+      threadUrl: "https://muse.ai/thread/cup-thread",
+      messageId: "m-" + f.state.sends,
+      turn: f.state.sends,
+    };
+  });
+  const makeExec = (text, userId, callId, branch = "main") => ({
+    callId,
+    rootCallId: callId,
+    agent: {
+      session: {
+        id: branch,
+        deriveMessages: () => [
+          { id: userId, role: "user", source: { kind: "user" }, content: [{ type: "text", text }] },
+          { role: "assistant", content: [{ type: "tool-call", name: "muse_draw_image", id: callId, arguments: "{}" }] },
+        ],
+      },
+    },
+  });
+  const tool = () => f.registry.get("muse_draw_image");
+
+  // 1) Draw original white cup
+  const cup = await tool().execute({ prompt: "画一张白杯", expectedCount: 1 }, makeExec("画一张白杯", "u-cup", "c-cup"));
+  assert.equal(f.state.sends, 1);
+
+  // 2) New user message asking to edit once
+  const editMsg = "请把上一张的背景改成蓝色，只生成一次。";
+  // Local validation failures BEFORE send must NOT consume the single slot or write durable receipts
+  await assert.rejects(
+    tool().execute({ prompt: "改蓝", continueFromTaskId: "missing-id", expectedCount: 1 }, makeExec(editMsg, "u-edit", "c-e0")),
+    { code: "REVISION_UNAVAILABLE" },
+  );
+  await assert.rejects(
+    tool().execute({ prompt: "改蓝", continueFromTaskId: "old-vid", expectedCount: 1 }, makeExec(editMsg, "u-edit", "c-e1")),
+    { code: "INVALID_ARGS" },
+  );
+  await assert.rejects(
+    tool().execute({ prompt: "改蓝", continueFromTaskId: cup.taskId, account: "acc-02", expectedCount: 1 }, makeExec(editMsg, "u-edit", "c-e2")),
+    { code: "REVISION_ACCOUNT_MISMATCH" },
+  );
+  assert.equal((await f.picker("main", "select-thread", { key: "acc-01|https://muse.ai/thread/other-img" })).selected, "acc-01|https://muse.ai/thread/other-img");
+  await assert.rejects(
+    tool().execute({ prompt: "改蓝", continueFromTaskId: cup.taskId, expectedCount: 1 }, makeExec(editMsg, "u-edit", "c-e3", "main")),
+    { code: "INVALID_ARGS" },
+  );
+  assert.equal((await f.picker("main", "select-thread", { key: null })).selected, null);
+  assert.equal(f.state.sends, 1);
+
+  // Valid single edit + concurrent replay -> first succeeds, concurrent replay rejected
+  const p1 = tool().execute({ prompt: "背景改蓝", continueFromTaskId: cup.taskId, expectedCount: 1 }, makeExec(editMsg, "u-edit", "c-e4", "main"));
+  const p2 = tool().execute({ prompt: "并发重放", continueFromTaskId: cup.taskId, expectedCount: 1 }, makeExec(editMsg, "u-edit", "c-e5", "fork-1"));
+  await assert.rejects(p2, { code: "DUPLICATE_IMAGE_REQUEST" });
+  while (!releaseEdit) await nextTurn();
+  releaseEdit();
+  const edited = await p1;
+  assert.ok(edited.taskId);
+  assert.equal(f.state.sends, 2);
+
+  // Replay with different callId/prompt, different parent, switching to new work, fork, and restart -> ALL blocked!
+  await assert.rejects(
+    tool().execute({ prompt: "换提示词重放", continueFromTaskId: cup.taskId, expectedCount: 1 }, makeExec(editMsg, "u-edit", "c-e6", "fork-2")),
+    { code: "DUPLICATE_IMAGE_REQUEST" },
+  );
+  await assert.rejects(
+    tool().execute({ prompt: "换父任务", continueFromTaskId: "other-img", expectedCount: 1 }, makeExec(editMsg, "u-edit", "c-e7", "fork-3")),
+    { code: "DUPLICATE_IMAGE_REQUEST" },
+  );
+  await assert.rejects(
+    tool().execute({ prompt: "改新建", expectedCount: 1 }, makeExec(editMsg, "u-edit", "c-e8", "fork-4")),
+    { code: "DUPLICATE_IMAGE_REQUEST" },
+  );
+  await f.restart();
+  await assert.rejects(
+    tool().execute({ prompt: "重启后重放", continueFromTaskId: cup.taskId, expectedCount: 1 }, makeExec(editMsg, "u-edit", "c-e9", "fork-5")),
+    { code: "DUPLICATE_IMAGE_REQUEST" },
+  );
+  assert.equal(f.state.sends, 2);
+});
+
+test("Stage 06B: video recovery timeout exposes allowlisted stage and counts while filtering unknown stages and sensitive text", async (t) => {
+  const task = {
+    id: "vid-s06b-diag",
+    kind: "video",
+    state: "unknown",
+    accountId: "acc-01",
+    prompt: "clip",
+    threadUrl: "https://muse.ai/thread/secret-thread-id",
+    messageId: "msg-secret-1",
+    turn: 1,
+  };
+  const f = fixture(t, {}, undefined, [task]);
+  f.page("openThread", async () => {});
+
+  // 1) Allowlisted stage + integer counts are surfaced; sensitive message/URL/extra keys are stripped
+  f.page("waitMedia", async () => {
+    throw Object.assign(
+      new Error("alice@example.test https://muse.ai/thread/secret-thread-id?token=tok123 msg-secret-1"),
+      {
+        code: "MEDIA_TIMEOUT",
+        diagnosticTail: "sensitive tail body",
+        mediaDiagnostic: {
+          stage: "player-no-source",
+          polls: 2,
+          turn: 1,
+          foreign: -5,
+          tries: 1.5,
+          failed: "99",
+          fetch: "http://evil.test",
+          url: "https://secret.example/video.mp4",
+        },
+      },
+    );
+  });
+  const withDiag = await f.picker("", "recover-task", { taskId: task.id });
+  assert.equal(withDiag.ok, false);
+  assert.equal(f.tasks()[0].state, "unknown");
+  assert.equal(f.state.sends, 0);
+  assert.match(withDiag.error, /本次未读到这条消息的成品/);
+  assert.match(withDiag.error, /\[stage=player-no-source; polls=2; turn=1\]/);
+  assert.doesNotMatch(withDiag.error, /alice@example\.test|secret-thread-id|tok123|msg-secret-1|sensitive tail|evil\.test|foreign|tries|failed|video\.mp4/);
+
+  // 2) Unknown/injected stage value -> falls back cleanly to plain message
+  f.page("waitMedia", async () => {
+    throw Object.assign(new Error("raw secret error"), {
+      code: "MEDIA_TIMEOUT",
+      mediaDiagnostic: { stage: "injected-https://leak.test/tok", polls: 3 },
+    });
+  });
+  const badStage = await f.picker("", "recover-task", { taskId: task.id });
+  assert.equal(badStage.ok, false);
+  assert.equal(badStage.error, "本次未读到这条消息的成品。可稍后再找，或到 Muse 核对。");
+
+  // 3) Missing mediaDiagnostic -> falls back cleanly to plain message
+  f.page("waitMedia", async () => {
+    throw Object.assign(new Error("raw secret error 2"), { code: "MEDIA_TIMEOUT" });
+  });
+  const noDiag = await f.picker("", "recover-task", { taskId: task.id });
+  assert.equal(noDiag.ok, false);
+  assert.equal(noDiag.error, "本次未读到这条消息的成品。可稍后再找，或到 Muse 核对。");
+  assert.equal(f.tasks()[0].state, "unknown");
+  assert.equal(f.state.sends, 0);
+});
+
+test("Stage 06C: test-colon with negation blocks restart retry and follow-up edit", async (t) => {
+  const f = fixture(t);
+  f.page("openRevision", async () => {});
+  f.page("waitMedia", async () => ({
+    ...image,
+    threadUrl: "https://muse.ai/thread/s06c-neg-" + f.state.sends,
+    messageId: "m-" + f.state.sends,
+    turn: 1,
+  }));
+  const makeExec = (text, userId, callId, branch = "main") => ({
+    callId,
+    rootCallId: callId,
+    agent: {
+      session: {
+        id: branch,
+        deriveMessages: () => [
+          { id: userId, role: "user", source: { kind: "user" }, content: [{ type: "text", text }] },
+          { role: "assistant", content: [{ type: "tool-call", name: "muse_draw_image", id: callId, arguments: "{}" }] },
+        ],
+      },
+    },
+  });
+  const tool = () => f.registry.get("muse_draw_image");
+
+  const text = "测试插件：请一次生成四张图片，不要再续改。";
+  const first = await tool().execute({ prompt: "四图", expectedCount: 4 }, makeExec(text, "u-neg-colon", "c-1"));
+  assert.equal(f.state.sends, 1);
+  await f.restart();
+  await assert.rejects(
+    tool().execute({ prompt: "四图重发", expectedCount: 4 }, makeExec(text, "u-neg-colon", "c-2")),
+    { code: "DUPLICATE_IMAGE_REQUEST" },
+  );
+  await assert.rejects(
+    tool().execute(
+      { prompt: "违规续改", continueFromTaskId: first.taskId, expectedCount: 1, roundIndex: 2 },
+      makeExec(text, "u-neg-colon", "c-3"),
+    ),
+    { code: "INVALID_ARGS" },
+  );
+  assert.equal(f.state.sends, 1);
+});
+
+test("Stage 06C: two-round plus single revision deduplicates across different parents, restart, omitted roundIndex, and concurrent competition", async (t) => {
+  const f = fixture(t);
+  let releaseEdit;
+  f.page("openRevision", async () => {});
+  f.page("waitMedia", async (_baseline, { revision }) => {
+    if (revision) {
+      await new Promise((resolve) => { releaseEdit = resolve; });
+    }
+    return {
+      ...image,
+      threadUrl: revision?.threadUrl || "https://muse.ai/thread/s06c-r-" + f.state.sends,
+      messageId: "m-" + f.state.sends,
+      turn: (revision?.turn ?? 0) + 1,
+    };
+  });
+  const makeExec = (text, userId, callId, branch = "main") => ({
+    callId,
+    rootCallId: callId,
+    agent: {
+      session: {
+        id: branch,
+        deriveMessages: () => [
+          { id: userId, role: "user", source: { kind: "user" }, content: [{ type: "text", text }] },
+          { role: "assistant", content: [{ type: "tool-call", name: "muse_draw_image", id: callId, arguments: "{}" }] },
+        ],
+      },
+    },
+  });
+  const tool = () => f.registry.get("muse_draw_image");
+
+  // With per-round cap "每轮最多一次调用": 2 rounds + 1 revision allowed
+  const text = "共2轮，每轮4张，每轮最多一次调用。最后从这两轮中选一张，只续改一次。";
+  const r1 = await tool().execute({ prompt: "轮1", expectedCount: 4, roundIndex: 1 }, makeExec(text, "u-2r", "c-r1"));
+  const r2 = await tool().execute({ prompt: "轮2", expectedCount: 4, roundIndex: 2 }, makeExec(text, "u-2r", "c-r2"));
+  assert.equal(f.state.sends, 2);
+
+  // Local validation failure before send (missing parent) must NOT consume the revision slot
+  await assert.rejects(
+    tool().execute({ prompt: "假父任务", continueFromTaskId: "non-existent", expectedCount: 1, roundIndex: 3 }, makeExec(text, "u-2r", "c-bad")),
+    { code: "REVISION_UNAVAILABLE" },
+  );
+  assert.equal(f.state.sends, 2);
+
+  // Concurrent competition between TWO DIFFERENT eligible parents (r1 vs r2; one explicit roundIndex=3, one omitted):
+  // First reserves the single logical revision lock; second is rejected synchronously!
+  const pA = tool().execute(
+    { prompt: "续改轮1", continueFromTaskId: r1.taskId, expectedCount: 1, roundIndex: 3 },
+    makeExec(text, "u-2r", "c-rev-a", "main"),
+  );
+  const pB = tool().execute(
+    { prompt: "同时续改轮2", continueFromTaskId: r2.taskId, expectedCount: 1 },
+    makeExec(text, "u-2r", "c-rev-b", "fork-1"),
+  );
+  await assert.rejects(pB, { code: "DUPLICATE_IMAGE_REQUEST" });
+  while (!releaseEdit) await nextTurn();
+  releaseEdit();
+  const edited = await pA;
+  assert.ok(edited.taskId);
+  assert.equal(f.state.sends, 3);
+
+  // After restart: switching to the other parent r2 with explicit roundIndex=3 or omitted roundIndex -> still blocked!
+  await f.restart();
+  await assert.rejects(
+    tool().execute(
+      { prompt: "重启后换父任务续改", continueFromTaskId: r2.taskId, expectedCount: 1, roundIndex: 3 },
+      makeExec(text, "u-2r", "c-rev-c", "fork-2"),
+    ),
+    { code: "DUPLICATE_IMAGE_REQUEST" },
+  );
+  await assert.rejects(
+    tool().execute(
+      { prompt: "重启后省轮次换父任务", continueFromTaskId: r2.taskId, expectedCount: 1 },
+      makeExec(text, "u-2r", "c-rev-d", "fork-3"),
+    ),
+    { code: "DUPLICATE_IMAGE_REQUEST" },
+  );
+  assert.equal(f.state.sends, 3);
+});
+
+test("Stage 06D: saved four-preview task upgrades all four originals via rescan-images with unchanged preview URLs and zero sends", async (t) => {
+  const webp = (width) => {
+    const b = Buffer.alloc(40);
+    b.write("RIFF", 0, "ascii");
+    b.write("WEBP", 8, "ascii");
+    b.write("VP8 ", 12, "ascii");
+    b.writeUInt16LE(width, 26);
+    b.writeUInt16LE(width, 28);
+    return b;
+  };
+  const threadUrl = "https://muse.ai/thread/s06d-rescan";
+  const f = fixture(t);
+  const mediaDir = join(f.root, "media");
+  mkdirSync(mediaDir, { recursive: true });
+  const previewOutputs = Array.from({ length: 4 }, (_, i) => {
+    const file = join(mediaDir, `preview-${i}.webp`);
+    writeFileSync(file, webp(498));
+    return { path: file, width: 498, height: 498, previewOnly: true };
+  });
+  const tasksPath = join(f.root, "tasks.json");
+  const savedTask = {
+    id: "img-4-previews",
+    kind: "image",
+    state: "delivered",
+    accountId: "acc-01",
+    prompt: "four previews",
+    expectedCount: 4,
+    threadUrl,
+    messageId: "msg-4p",
+    turn: 1,
+    media: previewOutputs[0].path,
+    previewOnly: true,
+    incomplete: true,
+    outputs: previewOutputs,
+    replyIds: ["r0", "r1", "r2", "r3"],
+  };
+  writeFileSync(tasksPath, JSON.stringify({ version: 1, tasks: [savedTask] }));
+  await f.restart();
+
+  let reloads = 0;
+  let viewerAttempts = 0;
+  t.mock.method(MuseBrowser.prototype, "withPage", async (_acc, _opts, fn) =>
+    fn({
+      closed: false,
+      async js(expr) {
+        if (expr.includes("function pageViewerSource(")) {
+          viewerAttempts += 1;
+          if (reloads < 1) return null;
+          const args = JSON.parse(expr.slice(expr.lastIndexOf(")(...") + 5, -1));
+          const i = Number(args[2].split("-").at(-1));
+          return { id: "dlg-" + i, source: "blob:orig-" + i, width: 1600 + i };
+        }
+        if (expr.includes("function pageCloseViewer(")) return;
+        throw new Error("unexpected js call: " + expr.slice(0, 80));
+      },
+    }),
+  );
+  f.page("openThread", async (opts) => {
+    if (opts?.url === threadUrl && viewerAttempts > 0) reloads += 1;
+  });
+  f.page("snapshot", async () => ({
+    href: threadUrl,
+    users: [{ index: 0, id: "msg-4p" }],
+    agents: [],
+    stop: false,
+    tail: "",
+    attachments: Array.from({ length: 4 }, (_, i) => ({
+      testId: "image",
+      inUser: false,
+      replyId: "r" + i,
+      userIndex: 0,
+      width: 498,
+      height: 498,
+      image: "blob:same-thumb-" + i,
+      attachmentId: "att-" + i,
+    })),
+  }));
+  f.page("fetchMedia", async (src) => {
+    const i = Number(src.split("-").at(-1));
+    return { bytes: webp(src.startsWith("blob:orig-") ? 1600 + i : 498), mime: "image/webp" };
+  });
+
+  const res = await f.picker("", "rescan-images", { taskId: savedTask.id });
+  assert.equal(res.ok, true);
+  assert.equal(f.state.sends, 0, "rescan-images must never submit a new generation");
+  assert.equal(reloads, 1);
+  assert.equal(viewerAttempts, 8);
+  const [updated] = f.tasks();
+  assert.equal(updated.state, "delivered");
+  assert.notEqual(updated.previewOnly, true);
+  assert.notEqual(updated.incomplete, true);
+  assert.deepEqual(updated.outputs.map((o) => o.width), [1600, 1601, 1602, 1603]);
+  assert.equal(new Set(updated.outputs.map((o) => o.path)).size, 4, "each slot must have its own distinct original file");
 });

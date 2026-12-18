@@ -35,3 +35,6 @@
         # Hard deadline for the conversation probe.
         probeTimeoutSeconds: 60
         showQuotaInComposer: true
+        # Automatically generate and submit a local random First/Last name when
+        # Muse shows its ordinary "Add your full name" modal. Set false to fill manually.
+        autoSubmitRandomName: true

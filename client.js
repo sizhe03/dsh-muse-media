@@ -103,6 +103,8 @@ window.__ModuleLoader__.load({
       "settings.image": "图片",
       "settings.video": "视频",
       "settings.all": "全部",
+      "settings.allAccounts": "全部账号",
+      "settings.filterByAccount": "按账号筛选",
       "settings.delivered": "已交付",
       "settings.unsaved": "本地保存失败",
       "settings.quotaHigh": "接近用完",
@@ -133,9 +135,11 @@ window.__ModuleLoader__.load({
       "pill.previous": "上次已用 {pct}%",
       "pill.plan": "套餐",
       "pill.reset": "重置日期",
+      "pill.resetRecorded": "上次记录的重置日期",
       "pill.updated": "最近更新",
       "pill.accountViewing": "查看账号",
       "pill.accountRunning": "本次操作账号",
+      "pill.realAccount": "Muse 账号",
       "pill.extra": "额外额度",
       "pill.usedShort": "已用 {pct}%",
       "pill.activity": "当前操作",
@@ -193,6 +197,8 @@ window.__ModuleLoader__.load({
       "settings.openMediaDir": "打开媒体文件夹",
       "settings.fieldPill": "在输入框显示额度",
       "settings.fieldPillHint": "在对话输入框旁边显示本周已用百分比。",
+      "settings.fieldAutoSubmitRandomName": "自动填写并提交随机姓名",
+      "settings.fieldAutoSubmitRandomNameHint": "当 Muse 要求补全空白姓和名时，插件会在本机随机生成姓名并直接提交到当前 Muse 账号。关闭后由你手动填写，已提交的姓名不会撤销。",
       "settings.fieldIdle": "空闲回收（秒）",
       "settings.fieldIdleHint": "浏览器闲置这么久后关闭；0 表示不自动关闭。",
       "settings.fieldConcurrent": "同时运行的浏览器上限",
@@ -262,6 +268,10 @@ window.__ModuleLoader__.load({
       "settings.quotaNever": "尚未读取",
       "settings.quotaPlan": "计划",
       "settings.quotaReset": "重置",
+      "settings.quotaResetPassed": "已过重置时间，待刷新",
+      "settings.quotaResetRecorded": "上次记录的重置日期",
+      "settings.quotaResetPending": "待刷新",
+      "settings.quotaResetMaybePassed": "可能已过重置日期，待刷新",
       "settings.quotaUpdated": "更新于",
       "settings.quotaStale": "上次成功值",
       "settings.lastUsed": "最近使用",
@@ -272,6 +282,21 @@ window.__ModuleLoader__.load({
       "settings.seconds": "秒",
       "settings.unsent": "需要人工确认的任务",
       "settings.actionFailed": "操作失败。",
+      "settings.identityUnknown": "真实账号待读取",
+      "settings.identityUnknownHint": "从该账号的 Meta 账户中心读取真实登录邮箱（不会消耗额度）",
+      "settings.readIdentity": "读取账号",
+      "settings.refreshIdentity": "重新读取账号",
+      "settings.readingIdentity": "正在读取真实账号…",
+      "settings.lastSignedIn": "上次登录：{account}",
+      "settings.lastObserved": "待核实（上次：{account}）",
+      "settings.reverifyIdentity": "核实",
+      "settings.duplicateAccount": "与 {labels} 相同账号",
+      "settings.duplicateAccountHint": "这两个浏览器目录登录了同一个 Muse 账号，会共用同一份周额度",
+      "settings.hideIdentity": "隐藏真实账号",
+      "settings.showIdentity": "显示真实账号",
+      "settings.privacyToggleHint": "仅在本机界面打码显示真实账号（卡片、Tooltip、下拉框、搜索与历史记录），开关保存在浏览器 localStorage；不改变磁盘数据，不读取或保存密码、Cookie、Token。",
+      "settings.rename": "重命名",
+      "settings.renamePlaceholder": "输入账号名称（如：主力号）",
     };
 
     const EN = {
@@ -291,6 +316,8 @@ window.__ModuleLoader__.load({
       "settings.image": "Image",
       "settings.video": "Video",
       "settings.all": "All",
+      "settings.allAccounts": "All accounts",
+      "settings.filterByAccount": "Filter by account",
       "settings.delivered": "Delivered",
       "settings.unsaved": "Local save failed",
       "settings.quotaHigh": "Nearly used up",
@@ -321,9 +348,11 @@ window.__ModuleLoader__.load({
       "pill.previous": "Last reading: {pct}% used",
       "pill.plan": "Plan",
       "pill.reset": "Resets",
+      "pill.resetRecorded": "Last recorded reset",
       "pill.updated": "Updated",
       "pill.accountViewing": "Viewing account",
       "pill.accountRunning": "Account in use",
+      "pill.realAccount": "Muse account",
       "pill.extra": "Extra allowance",
       "pill.usedShort": "{pct}% used",
       "pill.activity": "Activity",
@@ -372,6 +401,8 @@ window.__ModuleLoader__.load({
       "settings.openMediaDir": "Open the media folder",
       "settings.fieldPill": "Show usage beside the composer",
       "settings.fieldPillHint": "Display the weekly percentage next to the message box.",
+      "settings.fieldAutoSubmitRandomName": "Auto-fill and submit random name",
+      "settings.fieldAutoSubmitRandomNameHint": "When Muse asks to complete blank first and last name fields, the plugin generates a random name locally and submits it directly to the current Muse account. Turning this off lets you fill it manually; previously submitted names are not reverted.",
       "settings.fieldIdle": "Reap an idle browser after (s)",
       "settings.fieldIdleHint": "0 keeps browsers open until DSH exits.",
       "settings.fieldConcurrent": "Live browser ceiling",
@@ -442,6 +473,10 @@ window.__ModuleLoader__.load({
       "settings.quotaNever": "Not read yet",
       "settings.quotaPlan": "Plan",
       "settings.quotaReset": "Resets",
+      "settings.quotaResetPassed": "reset passed, refresh to verify",
+      "settings.quotaResetRecorded": "Last recorded reset date",
+      "settings.quotaResetPending": "refresh to verify",
+      "settings.quotaResetMaybePassed": "reset date may have passed, refresh to verify",
       "settings.quotaUpdated": "Updated",
       "settings.quotaStale": "last good value",
       "settings.lastUsed": "Last used",
@@ -452,6 +487,21 @@ window.__ModuleLoader__.load({
       "settings.seconds": "s",
       "settings.unsent": "Tasks needing a human check",
       "settings.actionFailed": "The action failed.",
+      "settings.identityUnknown": "Account not yet identified",
+      "settings.identityUnknownHint": "Reads the signed-in email from Meta Accounts Center without using quota",
+      "settings.readIdentity": "Identify",
+      "settings.refreshIdentity": "Re-read account",
+      "settings.readingIdentity": "Reading account…",
+      "settings.lastSignedIn": "Last signed in: {account}",
+      "settings.lastObserved": "Unverified (last: {account})",
+      "settings.reverifyIdentity": "Verify",
+      "settings.duplicateAccount": "Same account as {labels}",
+      "settings.duplicateAccountHint": "These browser profiles are signed into the same Muse account and share one weekly allowance",
+      "settings.hideIdentity": "Hide accounts",
+      "settings.showIdentity": "Show accounts",
+      "settings.privacyToggleHint": "Masks real accounts in this UI only (cards, tooltips, dropdowns, search, and history), saved locally in localStorage. Does not modify on-disk data and never reads or stores passwords, cookies, or tokens.",
+      "settings.rename": "Rename",
+      "settings.renamePlaceholder": "Account name (e.g. Main)",
     };
 
     function interpolate(template, values) {
@@ -481,6 +531,384 @@ window.__ModuleLoader__.load({
     }
 
     const MEDIA_BASE = "/plugins/dsh-muse-media/media/";
+    const HIDE_IDENTITY_KEY = "dsh-muse-media.hide-identity";
+    const MIN_RESET_AT_MS = Date.UTC(2020, 0, 1);
+    const MAX_RESET_AT_MS = Date.UTC(2100, 0, 1);
+
+    function isValidResetAt(value) {
+      return (
+        typeof value === "number" &&
+        Number.isFinite(value) &&
+        value >= MIN_RESET_AT_MS &&
+        value <= MAX_RESET_AT_MS
+      );
+    }
+
+    function isQuotaResetPassed(quota, nowMs = Date.now()) {
+      return isValidResetAt(quota?.resetAt) && quota.resetAt <= nowMs;
+    }
+
+    function bareDateResetOrdinal(raw, anchorDate) {
+      if (typeof raw !== "string") return undefined;
+      const text = raw.trim().normalize("NFKC");
+      if (text === "") return undefined;
+      if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:?\d{2})$/i.test(text)) {
+        const ms = Date.parse(text);
+        return Number.isFinite(ms) ? ms : undefined;
+      }
+      const MONTHS = {
+        jan: 1, january: 1, feb: 2, february: 2, mar: 3, march: 3, apr: 4, april: 4,
+        may: 5, jun: 6, june: 6, jul: 7, july: 7, aug: 8, august: 8,
+        sep: 9, sept: 9, september: 9, oct: 10, october: 10, nov: 11, november: 11,
+        dec: 12, december: 12,
+      };
+      let month;
+      let day;
+      const numeric = /(?:^|[^\d])(\d{1,2})\s*(?:月|-|\/)\s*(\d{1,2})\s*(?:日|\b)/.exec(text);
+      if (numeric !== null) {
+        month = Number(numeric[1]);
+        day = Number(numeric[2]);
+      } else {
+        const named = /([A-Za-z]{3,9})\.?\s+(\d{1,2})/.exec(text);
+        if (named !== null) {
+          month = MONTHS[named[1].toLowerCase()];
+          day = Number(named[2]);
+        }
+      }
+      if (!Number.isInteger(month) || !Number.isInteger(day) || month < 1 || month > 12 || day < 1 || day > 31) {
+        return undefined;
+      }
+      const year = anchorDate.getUTCFullYear();
+      const thisYear = Date.UTC(year, month - 1, day);
+      const anchorDay = Date.UTC(year, anchorDate.getUTCMonth(), anchorDate.getUTCDate());
+      const targetYear = thisYear < anchorDay ? year + 1 : year;
+      const check = new Date(Date.UTC(targetYear, month - 1, day));
+      if (check.getUTCMonth() !== month - 1 || check.getUTCDate() !== day) return undefined;
+      return Date.UTC(targetYear, month - 1, day);
+    }
+
+    function isBareDateResetStale(quota, nowMs = Date.now()) {
+      if (!quota || isValidResetAt(quota.resetAt)) return false;
+      const at = quota.at;
+      if (typeof at !== "number" || !Number.isFinite(at) || at <= 0) return false;
+      const reset = bareDateResetOrdinal(quota.reset, new Date(at));
+      if (reset === undefined) return false;
+      return reset <= nowMs;
+    }
+
+    function isBareDateUnverified(quota, nowMs = Date.now()) {
+      if (!quota || isValidResetAt(quota.resetAt)) return false;
+      const rawReset = typeof quota.reset === "string" ? quota.reset.trim() : "";
+      if (rawReset === "") return false;
+      return Boolean(
+        quota.stale ||
+          quota.cached ||
+          quota.offline ||
+          quota.ok === false ||
+          quota.error ||
+          isBareDateResetStale(quota, nowMs),
+      );
+    }
+
+    function formatResetAt(resetAt, locale) {
+      if (!isValidResetAt(resetAt)) return "";
+      const rawLocale = typeof locale === "string" && locale.trim() !== "" ? locale.trim() : "zh-CN";
+      const tag = rawLocale.toLowerCase() === "zh"
+        ? "zh-CN"
+        : rawLocale.toLowerCase() === "en"
+          ? "en-US"
+          : rawLocale;
+      const options = {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+      };
+      try {
+        return new Intl.DateTimeFormat(tag, options).format(new Date(resetAt));
+      } catch {
+        try {
+          const fallbackTag = rawLocale.toLowerCase().startsWith("zh") ? "zh-CN" : "en-US";
+          return new Intl.DateTimeFormat(fallbackTag, options).format(new Date(resetAt));
+        } catch {
+          return "";
+        }
+      }
+    }
+
+    function formatQuotaReset(quota, locale) {
+      // Match the server's formatQuotaReset, using the viewer's timezone.
+      return formatResetAt(quota?.resetAt, locale) ||
+        (typeof quota?.reset === "string" ? quota.reset.trim() : "");
+    }
+
+    const KNOWN_PLAN_NAMES = [
+      "免费版", "免費版", "免费计划", "免費計劃", "免费方案",
+      "基础版", "基礎版", "标准版", "標準版", "个人版", "個人版",
+      "专业版", "專業版", "进阶版", "進階版", "高级版", "高級版",
+      "团队版", "團隊版", "企业版", "企業版", "旗舰版", "旗艦版",
+      "Free", "Free plan", "Free Plan",
+      "Pro", "Pro plan", "Pro Plan",
+      "Plus", "Plus plan", "Plus Plan",
+      "Team", "Team plan", "Team Plan",
+      "Enterprise", "Enterprise plan", "Enterprise Plan",
+    ];
+    const KNOWN_PLAN_BY_LOWER = new Map(KNOWN_PLAN_NAMES.map((name) => [name.toLowerCase(), name]));
+    const CP1252_REVERSE = new Map([
+      [0x20ac, 0x80], [0x201a, 0x82], [0x0192, 0x83], [0x201e, 0x84],
+      [0x2026, 0x85], [0x2020, 0x86], [0x2021, 0x87], [0x02c6, 0x88],
+      [0x2030, 0x89], [0x0160, 0x8a], [0x2039, 0x8b], [0x0152, 0x8c],
+      [0x017d, 0x8e], [0x2018, 0x91], [0x2019, 0x92], [0x201c, 0x93],
+      [0x201d, 0x94], [0x2022, 0x95], [0x2013, 0x96], [0x2014, 0x97],
+      [0x02dc, 0x98], [0x2122, 0x99], [0x0161, 0x9a], [0x203a, 0x9b],
+      [0x0153, 0x9c], [0x017e, 0x9e], [0x0178, 0x9f],
+    ]);
+    const GB18030_PLAN_MAP = (() => {
+      const pairs = [
+        ["\u934f\u5d88\u5782\u9417\ufffd", "免费版"],
+        ["\u934f\u5d88\u4e0d\u9417\ufffd", "免費版"],
+        ["\u934f\u5d88\u5782\u7481\u2033\u579d", "免费计划"],
+        ["\u934f\u5d88\u4e0d\u7477\u581d\u59b0", "免費計劃"],
+        ["\u934f\u5d88\u5782\u93c2\u89c4\ue50d", "免费方案"],
+        ["\u9369\u8679\ue505\u9417\ufffd", "基础版"],
+        ["\u9369\u8679\ue633\u9417\ufffd", "基礎版"],
+        ["\u93cd\u56e7\u566f\u9417\ufffd", "标准版"],
+        ["\u59af\u6b10\u7c34\u9417\ufffd", "標準版"],
+        ["\u6d93\ue043\u6c49\u9417\ufffd", "个人版"],
+        ["\u934a\u5b29\u6c49\u9417\ufffd", "個人版"],
+        ["\u6d93\u64b2\u7b1f\u9417\ufffd", "专业版"],
+        ["\u704f\u581f\u30ad\u9417\ufffd", "專業版"],
+        ["\u6769\u6da2\u6a01\u9417\ufffd", "进阶版"],
+        ["\u95ab\u67e5\u6ba0\u9417\ufffd", "進階版"],
+        ["\u6942\u6a3c\u9a87\u9417\ufffd", "高级版"],
+        ["\u6942\u6a3c\u7906\u9417\ufffd", "高級版"],
+        ["\u9365\u3224\u69e6\u9417\ufffd", "团队版"],
+        ["\u9366\u6a40\u6b9c\u9417\ufffd", "團隊版"],
+        ["\u6d7c\u4f77\u7b1f\u9417\ufffd", "企业版"],
+        ["\u6d7c\u4f79\u30ad\u9417\ufffd", "企業版"],
+        ["\u93c3\u6944\u57cc\u9417\ufffd", "旗舰版"],
+        ["\u93c3\u6944\u58bb\u9417\ufffd", "旗艦版"],
+      ];
+      const map = new Map();
+      for (const [garbled, canonical] of pairs) {
+        map.set(garbled, canonical);
+        if (garbled.endsWith("\ufffd")) {
+          const prefix = garbled.slice(0, -1);
+          map.set(prefix, canonical);
+          map.set(prefix + "?", canonical);
+        }
+      }
+      return map;
+    })();
+
+    function decodeUtf8Strict(bytes) {
+      let out = "";
+      for (let i = 0; i < bytes.length; ) {
+        const b0 = bytes[i];
+        if (b0 < 0x80) {
+          out += String.fromCharCode(b0);
+          i += 1;
+        } else if (b0 >= 0xc2 && b0 <= 0xdf && i + 1 < bytes.length) {
+          const b1 = bytes[i + 1];
+          if ((b1 & 0xc0) !== 0x80) return undefined;
+          out += String.fromCharCode(((b0 & 0x1f) << 6) | (b1 & 0x3f));
+          i += 2;
+        } else if (b0 >= 0xe0 && b0 <= 0xef && i + 2 < bytes.length) {
+          const b1 = bytes[i + 1], b2 = bytes[i + 2];
+          if ((b1 & 0xc0) !== 0x80 || (b2 & 0xc0) !== 0x80) return undefined;
+          const cp = ((b0 & 0x0f) << 12) | ((b1 & 0x3f) << 6) | (b2 & 0x3f);
+          if (cp < 0x800 || (cp >= 0xd800 && cp <= 0xdfff)) return undefined;
+          out += String.fromCharCode(cp);
+          i += 3;
+        } else if (b0 >= 0xf0 && b0 <= 0xf4 && i + 3 < bytes.length) {
+          const b1 = bytes[i + 1], b2 = bytes[i + 2], b3 = bytes[i + 3];
+          if ((b1 & 0xc0) !== 0x80 || (b2 & 0xc0) !== 0x80 || (b3 & 0xc0) !== 0x80) return undefined;
+          const cp = ((b0 & 0x07) << 18) | ((b1 & 0x3f) << 12) | ((b2 & 0x3f) << 6) | (b3 & 0x3f);
+          if (cp < 0x10000 || cp > 0x10ffff) return undefined;
+          out += String.fromCodePoint(cp);
+          i += 4;
+        } else {
+          return undefined;
+        }
+      }
+      return out;
+    }
+
+    function normalizePlanLabel(raw) {
+      if (typeof raw !== "string") return "";
+      const text = raw.trim();
+      if (text === "") return "";
+      const fromGb = GB18030_PLAN_MAP.get(text);
+      if (fromGb !== undefined) return fromGb;
+      if (!/^[\x20-\x7e]+$/.test(text)) {
+        const bytes = [];
+        let ok = true;
+        for (let i = 0; i < text.length; i += 1) {
+          const code = text.charCodeAt(i);
+          if (code <= 0xff) bytes.push(code);
+          else if (CP1252_REVERSE.has(code)) bytes.push(CP1252_REVERSE.get(code));
+          else { ok = false; break; }
+        }
+        if (ok) {
+          const decoded = decodeUtf8Strict(bytes);
+          if (decoded !== undefined) {
+            const known = KNOWN_PLAN_BY_LOWER.get(decoded.trim().toLowerCase());
+            if (known !== undefined) return known;
+          }
+        }
+      }
+      if (text.includes("\ufffd") || /[\u0000-\u001f\u0080-\u009f]/.test(text) || /[\u00c2-\u00f4][\u0080-\u00bf]/.test(text)) {
+        return "";
+      }
+      return text;
+    }
+    const privacyListeners = new Set();
+
+    function readHideIdentity() {
+      try {
+        return window.localStorage?.getItem(HIDE_IDENTITY_KEY) === "1";
+      } catch {
+        return false;
+      }
+    }
+
+    function writeHideIdentity(hidden) {
+      try {
+        if (hidden) window.localStorage?.setItem(HIDE_IDENTITY_KEY, "1");
+        else window.localStorage?.removeItem(HIDE_IDENTITY_KEY);
+      } catch {
+        /* ignore restricted storage */
+      }
+      for (const listener of privacyListeners) {
+        try {
+          listener(Boolean(hidden));
+        } catch {
+          /* ignore subscriber errors */
+        }
+      }
+    }
+
+    function useHideIdentity() {
+      const [hideIdentity, setHideIdentity] = useState(readHideIdentity);
+      useEffect(() => {
+        const onChange = (next) => setHideIdentity(Boolean(next));
+        privacyListeners.add(onChange);
+        const onStorage = (event) => {
+          if (!event || event.key === null || event.key === HIDE_IDENTITY_KEY) {
+            setHideIdentity(readHideIdentity());
+          }
+        };
+        window.addEventListener?.("storage", onStorage);
+        return () => {
+          privacyListeners.delete(onChange);
+          window.removeEventListener?.("storage", onStorage);
+        };
+      }, []);
+      const toggle = useCallback(() => {
+        setHideIdentity((prev) => {
+          const next = !prev;
+          writeHideIdentity(next);
+          return next;
+        });
+      }, []);
+      return [hideIdentity, toggle];
+    }
+
+    function maskIdentityValue(value) {
+      if (typeof value !== "string") return "";
+      const text = value.trim();
+      if (text === "") return "";
+      const at = text.indexOf("@");
+      if (at > 0 && at < text.length - 1) {
+        const local = text.slice(0, at);
+        const domain = text.slice(at + 1);
+        const prefix = local.length >= 3 ? local.slice(0, 2) : local.length === 2 ? local[0] : "";
+        return `${prefix || "*"}***@${domain}`;
+      }
+      if (text.length <= 2) return `${text[0]}*`;
+      return `${text.slice(0, text.length >= 5 ? 2 : 1)}***`;
+    }
+
+    function redactSensitiveValue(value) {
+      const text = String(value ?? "");
+      if (text === "") return "";
+      let out = text.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, (match) => maskIdentityValue(match));
+      out = out.replace(/(^|[^\w])(\+[1-9]\d{0,2}[\s\-()]?(?:\d[\s\-()]?){6,14}\d)(?!\w)/g, (_, lead, phone) => {
+        const digits = phone.replace(/\D/g, "");
+        if (digits.length < 7 || digits.length > 15) return `${lead}${phone}`;
+        return `${lead}${maskIdentityValue(phone)}`;
+      });
+      out = out.replace(
+        /(^|[^\d])((?:\(\d{2,4}\)\s*\d{3,4}[-\s]\d{4}|\d{3}[-\s]\d{4}[-\s]\d{4}|\d{3}[-\s]\d{3}[-\s]\d{4}))(?!\d)/g,
+        (_, lead, phone) => `${lead}${maskIdentityValue(phone)}`,
+      );
+      out = out.replace(/(^|[^\d])(1[3-9]\d{9})(?!\d)/g, (_, lead, phone) => `${lead}${maskIdentityValue(phone)}`);
+      return out;
+    }
+
+    function isStandalonePhoneLabel(value) {
+      const text = String(value ?? "").normalize("NFKC").trim();
+      if (!/^\+?[0-9][0-9\s\-()]{6,20}$/.test(text)) return false;
+      const digits = text.replace(/\D/g, "");
+      return digits.length >= 7 && digits.length <= 15;
+    }
+
+    function formatAccountLabel(label, hideIdentity) {
+      const text = String(label ?? "");
+      if (!hideIdentity) return text;
+      const trimmed = text.trim();
+      if (isStandalonePhoneLabel(trimmed)) return maskIdentityValue(trimmed);
+      return redactSensitiveValue(text);
+    }
+
+    function containsSensitiveIdentifier(value) {
+      const text = String(value ?? "");
+      if (text === "") return false;
+      if (isStandalonePhoneLabel(text)) return true;
+      return redactSensitiveValue(text) !== text;
+    }
+
+    function formatAccountIdentity(identity, hideIdentity) {
+      if (!identity || typeof identity !== "object") return undefined;
+      const rawPrimary = identity.email || identity.handle || identity.displayName || "";
+      if (!rawPrimary) {
+        const masked = typeof identity.masked === "string" ? identity.masked.trim() : "";
+        if (!masked) return undefined;
+        return { primary: masked, text: masked, title: masked };
+      }
+      if (hideIdentity) {
+        const masked = maskIdentityValue(rawPrimary);
+        return { primary: masked, text: masked, title: masked };
+      }
+      const name = identity.displayName && identity.displayName.toLowerCase() !== rawPrimary.toLowerCase()
+        ? identity.displayName
+        : "";
+      const text = name ? `${rawPrimary} \u00B7 ${name}` : rawPrimary;
+      return { primary: rawPrimary, text, title: text };
+    }
+
+    function EyeIcon({ hidden }) {
+      return h(
+        "svg",
+        {
+          viewBox: "0 0 24 24",
+          width: 14,
+          height: 14,
+          fill: "none",
+          stroke: "currentColor",
+          strokeWidth: 1.7,
+          strokeLinecap: "round",
+          strokeLinejoin: "round",
+          "aria-hidden": "true",
+          focusable: "false",
+        },
+        h("path", { d: "M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z" }),
+        h("circle", { cx: 12, cy: 12, r: 2.6 }),
+        hidden && h("path", { d: "M4 4l16 16" }),
+      );
+    }
 
     /** Bytes as a short human figure, for the disk line. */
     function formatBytes(bytes) {
@@ -592,6 +1020,8 @@ window.__ModuleLoader__.load({
 .muse-section,.muse-pane{display:grid;gap:13px;min-width:0;}
 .muse-list-head,.muse-account-top,.muse-record-head,.muse-allowance-line,.muse-foot-row,.muse-savebar{display:flex;align-items:center;gap:10px;min-width:0;}
 .muse-list-label{display:flex;align-items:baseline;gap:7px;}
+.muse-list-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.muse-privacy-toggle{gap:5px;color:var(--muse-sub);}
 .muse-list-head,.muse-record-head,.muse-foot-row{justify-content:space-between;}
 .muse-btn,.muse-input,.muse-filter button{font:inherit;font-size:13px;}
 .muse-btn{appearance:none;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;min-height:32px;
@@ -601,7 +1031,7 @@ window.__ModuleLoader__.load({
 .muse-card .muse-btn--primary:hover{background:var(--dsw-alias-button-primary-hover);}
 .muse-btn--danger,.muse-danger,.muse-history-error{color:var(--dsw-alias-state-error-primary);}
 .muse-btn--quiet{background:transparent;}
-.muse-card :is(button,summary,input):focus-visible{outline:2px solid var(--dsw-focus-ring-color,var(--muse-accent));outline-offset:2px;}
+.muse-card :is(button,summary,input,select):focus-visible{outline:2px solid var(--dsw-focus-ring-color,var(--muse-accent));outline-offset:2px;}
 .muse-card button:disabled{opacity:.48;cursor:default;}
 .muse-card-actions,.muse-confirm,.muse-foot-actions,.muse-diag-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
 .muse-input{min-width:0;border:1px solid var(--muse-line);border-radius:7px;padding:6px 9px;background:var(--dsw-alias-bg-base,transparent);color:var(--muse-ink);}
@@ -611,7 +1041,14 @@ window.__ModuleLoader__.load({
 .muse-account + .muse-account,.muse-record + .muse-record{border-top:1px solid var(--muse-line);}
 .muse-version{margin-inline-start:8px;font-size:12px;font-weight:400;font-variant-numeric:tabular-nums;color:var(--muse-sub);}
 .muse-identity,.muse-account-meta,.muse-foot-figs{display:flex;gap:6px 12px;align-items:center;flex-wrap:wrap;min-width:0;}
+.muse-identity-col{display:grid;gap:2px;flex:1;min-width:0;}
 .muse-identity{flex:1;}
+.muse-real-account{display:flex;align-items:center;gap:6px;font-size:12px;line-height:1.4;color:var(--muse-sub);user-select:text;min-width:0;max-width:100%;}
+.muse-real-account-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;}
+.muse-real-account .muse-text-btn{flex:none;color:var(--muse-accent);}
+.muse-real-account--muted{opacity:.82;}
+.muse-rename-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
+.muse-rename-row .muse-input{flex:1 1 160px;}
 .muse-disclosure{appearance:none;background:transparent;border:0;border-radius:5px;padding:4px 2px;color:inherit;font:inherit;text-align:start;cursor:pointer;}
 .muse-disclosure::after{content:"";display:inline-block;width:6px;height:6px;margin:0 4px 2px 8px;border:solid var(--muse-sub);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);}
 .muse-disclosure[aria-expanded="true"]::after{transform:rotate(45deg);}
@@ -635,6 +1072,7 @@ window.__ModuleLoader__.load({
 .muse-allowance progress::-webkit-progress-value{background:var(--dsw-alias-state-business-primary);border-radius:4px;}
 .muse-allowance[data-tone="high"] progress::-webkit-progress-value{background:var(--dsw-alias-state-warn-primary);}
 .muse-allowance[data-tone="full"] progress::-webkit-progress-value{background:var(--dsw-alias-state-warn-primary);}
+.muse-allowance[data-tone="stale"] progress::-webkit-progress-value{background:var(--muse-sub);}
 .muse-account-meta:empty{display:none;}
 .muse-account-details{display:grid;gap:10px;padding-top:12px;border-top:1px solid var(--muse-line);}
 .muse-confirm p{flex-basis:100%;}
@@ -644,9 +1082,11 @@ window.__ModuleLoader__.load({
 .muse-notice{padding:9px 12px;border-left:3px solid var(--muse-accent);background:var(--muse-panel);}
 .muse-notice[data-kind="error"]{border-color:var(--dsw-alias-state-error-primary);}
 .muse-notice[data-kind="warn"]{border-color:var(--dsw-alias-state-warn-primary);}
+.muse-filter-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
 .muse-filter{display:flex;width:fit-content;gap:2px;padding:3px;border-radius:8px;background:var(--dsw-alias-interactive-bg-hover);}
 .muse-filter button{padding:3px 12px;border-radius:6px;color:var(--muse-sub);}
 .muse-filter button[aria-pressed="true"]{background:var(--dsw-alias-bg-layer-1);color:var(--muse-ink);box-shadow:0 0 0 1px var(--muse-line);}
+.muse-history-account{padding:4px 8px;min-height:30px;max-width:220px;}
 .muse-record-summary{display:flex;align-items:center;gap:10px;flex:1;min-width:0;}
 .muse-record-toggle{appearance:none;border:0;border-radius:6px;padding:0;background:transparent;
   color:inherit;font:inherit;text-align:start;cursor:pointer;}
@@ -698,7 +1138,7 @@ window.__ModuleLoader__.load({
 .muse-foot-fig{display:flex;align-items:baseline;gap:5px;font-size:12px;}
 .muse-foot-fig strong{font-size:14px;}
 @container(max-width:440px){.muse-account,.muse-record{padding:13px;}
- .muse-account-top{gap:6px;}.muse-identity{flex:1 1 135px;}.muse-record-facts,.muse-preview{padding-inline-start:0;}.muse-field{gap:10px;}
+ .muse-account-top{gap:6px;}.muse-identity-col{flex:1 1 135px;}.muse-record-facts,.muse-preview{padding-inline-start:0;}.muse-field{gap:10px;}
  .muse-record-head{align-items:flex-start;flex-wrap:wrap;}.muse-tabs{gap:15px;}}
 @media(forced-colors:active){.muse-switch{appearance:auto;}.muse-switch::before{display:none;}}
 `;
@@ -774,6 +1214,7 @@ window.__ModuleLoader__.load({
       const t = makeTranslate(locale);
       const [view, setView] = useState(undefined);
       const [tip, setTip] = useState(undefined);
+      const [hideIdentity] = useHideIdentity();
       const tipId = React.useId();
       const trigger = React.useRef(null);
       const closeTimer = React.useRef();
@@ -834,9 +1275,13 @@ window.__ModuleLoader__.load({
 
       const pct = Number.isFinite(live?.usedPct) ? live.usedPct : undefined;
       const error = live?.error || quota.reason;
+      const resetPassed = isQuotaResetPassed(live);
+      const bareDateStale = isBareDateResetStale(live);
+      const bareDateUnverified = isBareDateUnverified(live);
+      const resetText = formatQuotaReset(live, locale);
       let state = "ok";
       if (pct === undefined) state = error || live?.ok === false ? "error" : "waiting";
-      else if (live.stale || error) state = "stale";
+      else if (live.stale || error || resetPassed || bareDateUnverified) state = "stale";
       else if (pct >= 100) state = "full";
       else if (pct >= 80) state = "high";
 
@@ -850,15 +1295,36 @@ window.__ModuleLoader__.load({
         status = t("pill.previous", { pct });
       }
       const rows = [];
-      if (activeAccount) rows.push([t(quota.duringTask ? "pill.accountRunning" : "pill.accountViewing"), activeAccount.label]);
-      if (live?.plan) rows.push([t("pill.plan"), live.plan]);
-      if (live?.reset) rows.push([t("pill.reset"), live.reset]);
+      const activeLabel = activeAccount ? formatAccountLabel(activeAccount.label, hideIdentity) : "";
+      if (activeAccount) rows.push([t(quota.duringTask ? "pill.accountRunning" : "pill.accountViewing"), activeLabel]);
+      const realIdentity = formatAccountIdentity(activeAccount?.identity, hideIdentity);
+      if (realIdentity) {
+        const unconfirmed = activeAccount?.identityConfirmed === false || activeAccount?.identity?.confirmed === false;
+        const identityText = activeAccount?.status === "needs-login"
+          ? t("settings.lastSignedIn", { account: realIdentity.text })
+          : unconfirmed
+            ? t("settings.lastObserved", { account: realIdentity.text })
+            : realIdentity.text;
+        rows.push([t("pill.realAccount"), identityText]);
+      }
+      const safePlan = normalizePlanLabel(live?.plan);
+      if (safePlan) rows.push([t("pill.plan"), safePlan]);
+      if (resetText) {
+        rows.push([
+          t(bareDateUnverified ? "pill.resetRecorded" : "pill.reset"),
+          resetPassed
+            ? resetText + " · " + t("settings.quotaResetPassed")
+            : bareDateUnverified
+              ? resetText + " · " + t(bareDateStale ? "settings.quotaResetMaybePassed" : "settings.quotaResetPending")
+              : resetText,
+        ]);
+      }
       const extra = [];
       if (Number.isFinite(live?.extraUsedPct)) extra.push(t("pill.usedShort", { pct: live.extraUsedPct }));
       if (live?.extraLeft != null && live.extraLeft !== "") extra.push(live.extraLeft);
       if (extra.length) rows.push([t("pill.extra"), extra.join(" · ")]);
-      if (quota.busy) rows.push([t("pill.activity"), quota.busy]);
-      if (error) rows.push([t("pill.error"), error]);
+      if (quota.busy) rows.push([t("pill.activity"), formatAccountLabel(quota.busy, hideIdentity)]);
+      if (error) rows.push([t("pill.error"), formatAccountLabel(error, hideIdentity)]);
       const openTip = (event) => {
         cancelClose();
         setTip(event.currentTarget.getBoundingClientRect());
@@ -874,7 +1340,7 @@ window.__ModuleLoader__.load({
         h(UsageMeter, { pct }),
         h("span", { className: "muse-pill-value" }, text),
         quota.busy && h("span", null, t("pill.busy")),
-        quota.showLabel && activeAccount && h("span", { className: "muse-pill-acct" }, "· " + activeAccount.label),
+        quota.showLabel && activeAccount && h("span", { className: "muse-pill-acct" }, "· " + activeLabel),
         h(Tooltip, { id: tipId, anchor: tip, title: t("pill.label") + " " + t("settings.scope"),
           status, pct, state, rows, onMouseEnter: cancelClose, onMouseLeave: scheduleClose,
           updated: live?.at && t("pill.updated") + " · " + relativeTime(live.at, locale) }),
@@ -893,6 +1359,7 @@ window.__ModuleLoader__.load({
       const [accountId, setAccount] = useState("");
       const [error, setError] = useState("");
       const [busy, setBusy] = useState(false);
+      const [hideIdentity] = useHideIdentity();
       const dialog = React.useRef(null);
       const trigger = React.useRef(null);
       const sequence = React.useRef(0);
@@ -934,9 +1401,29 @@ window.__ModuleLoader__.load({
       const label = tr("Muse 对话", "Muse conversations");
       const accounts = view?.accounts ?? [];
       const account = accountId || accounts[0]?.id || "";
-      const accountLabel = id => accounts.find(a => a.id === id)?.label || id;
+      const accountObj = id => accounts.find(a => a.id === id);
+      const accountLabel = id => {
+        const entry = accountObj(id);
+        if (!entry) return id;
+        const displayLabel = formatAccountLabel(entry.label, hideIdentity);
+        const real = entry.identityConfirmed === false ? undefined : formatAccountIdentity(entry.identity, hideIdentity);
+        return real ? `${displayLabel} (${real.primary})` : displayLabel;
+      };
+      const accountSearch = id => {
+        const entry = accountObj(id);
+        if (!entry) return id;
+        const displayLabel = formatAccountLabel(entry.label, hideIdentity);
+        if (entry.identityConfirmed === false) return displayLabel;
+        if (hideIdentity) {
+          const real = formatAccountIdentity(entry.identity, true);
+          return [displayLabel, real?.primary].filter(Boolean).join(" ");
+        }
+        return [entry.label, entry.identity?.email, entry.identity?.handle, entry.identity?.displayName]
+          .filter(Boolean)
+          .join(" ");
+      };
       const threads = (view?.threads ?? []).filter(row =>
-        (row.title + " " + accountLabel(row.accountId)).toLowerCase().includes(query.trim().toLowerCase()));
+        (row.title + " " + accountSearch(row.accountId)).toLowerCase().includes(query.trim().toLowerCase()));
       const choose = key => request("select-thread", { key });
       const choice = (key, title, subtitle) => h("button", { type: "button", key: key ?? "auto",
         className: "muse-thread-choice", disabled: busy, "aria-pressed": !!view && view.selected === key,
@@ -966,7 +1453,11 @@ window.__ModuleLoader__.load({
           h("details", null, h("summary", null, tr("通过 Muse 对话链接添加", "Add a Muse conversation link")),
             h("form", { onSubmit: event => { event.preventDefault(); void request("import-thread", { url: url.trim(), title: title.trim(), accountId: account }); } },
               h("select", { value: account, onChange: e => setAccount(e.target.value), "aria-label": tr("原对话的账号", "Original account") },
-                accounts.map(a => h("option", { key: a.id, value: a.id }, a.label))),
+                accounts.map(a => {
+                  const displayLabel = formatAccountLabel(a.label, hideIdentity);
+                  const real = a.identityConfirmed === false ? undefined : formatAccountIdentity(a.identity, hideIdentity);
+                  return h("option", { key: a.id, value: a.id }, real ? `${displayLabel} (${real.primary})` : displayLabel);
+                })),
               h("input", { type: "url", required: true, value: url, placeholder: "https://muse.ai/thread/…",
                 "aria-label": tr("Muse 对话链接", "Muse conversation URL"), onChange: e => setUrl(e.target.value) }),
               h("input", { value: title, maxLength: 96, placeholder: tr("对话名称（可选）", "Conversation name (optional)"),
@@ -1053,8 +1544,10 @@ window.__ModuleLoader__.load({
             " · " + ruleStatus(confirmed, zh), h("p", null, confirmed.reply))));
     }
 
-    function AccountRow({ account, t, locale, busy, pending, pendingAccount, onAction, hasVideoRule }) {
+    function AccountRow({ account, t, locale, busy, pending, pendingAccount, onAction, hasVideoRule, hideIdentity }) {
       const [confirming, setConfirming] = useState(false);
+      const [renaming, setRenaming] = useState(false);
+      const [renameDraft, setRenameDraft] = useState("");
       const statusText = t(`settings.status.${account.status}`);
       const statusTone =
         account.status === "ready" && account.usable ? "ok" : account.status === "needs-login" ? "bad" : "warn";
@@ -1087,7 +1580,21 @@ window.__ModuleLoader__.load({
 
       const quota = account.quotaLive?.ok ? account.quotaLive : account.quota;
       const hasQuota = Number.isFinite(quota?.usedPct);
-      const tone = !hasQuota ? "none" : quota.usedPct >= 100 ? "full" : quota.usedPct >= 80 ? "high" : "ok";
+      const resetPassed = isQuotaResetPassed(quota);
+      const bareDateStale = isBareDateResetStale(quota);
+      const bareDateUnverified = isBareDateUnverified(quota);
+      const unconfirmedPeriod = resetPassed || bareDateUnverified;
+      const isQuotaStale = Boolean(quota?.stale || unconfirmedPeriod);
+      const resetText = formatQuotaReset(quota, locale);
+      const tone = !hasQuota
+        ? "none"
+        : unconfirmedPeriod
+          ? "stale"
+          : quota.usedPct >= 100
+            ? "full"
+            : quota.usedPct >= 80
+              ? "high"
+              : "ok";
       const [expanded, setExpanded] = useState(false);
       const detailsId = React.useId();
       const stateLabel = account.status === "ready" && !account.usable
@@ -1128,33 +1635,97 @@ window.__ModuleLoader__.load({
           })
         : null;
 
+      const displayAccountLabel = formatAccountLabel(account.label || account.id, hideIdentity);
+      const formattedIdentity = formatAccountIdentity(account.identity, hideIdentity);
+      const isIdentityUnconfirmed = account.status === "ready" &&
+        (account.identityConfirmed === false || account.identity?.confirmed === false);
+      const duplicateLabels = Array.isArray(account.duplicateOf) && account.duplicateOf.length > 0
+        ? account.duplicateOf.map((entry) => formatAccountLabel(entry.label || entry.id, hideIdentity)).join(zh ? "、" : ", ")
+        : "";
+      let realAccountLine = null;
+      if (rowPending === "read-identity") {
+        realAccountLine = h("div", { className: "muse-real-account muse-real-account--muted" },
+          h("span", { className: "muse-real-account-text" }, t("settings.readingIdentity")));
+      } else if (formattedIdentity) {
+        const text = account.status === "needs-login"
+          ? t("settings.lastSignedIn", { account: formattedIdentity.text })
+          : isIdentityUnconfirmed
+            ? t("settings.lastObserved", { account: formattedIdentity.text })
+            : formattedIdentity.text;
+        const muted = account.status === "needs-login" || isIdentityUnconfirmed;
+        realAccountLine = h("div", {
+          className: `muse-real-account${muted ? " muse-real-account--muted" : ""}`,
+          title: muted ? text : formattedIdentity.title,
+        },
+        h("span", { className: "muse-real-account-text" }, text),
+        isIdentityUnconfirmed && h("button", {
+          type: "button",
+          className: "muse-text-btn",
+          disabled: disabled || busy,
+          onClick: () => void onAction("read-identity", account.id),
+        }, t("settings.reverifyIdentity")));
+      } else if (account.status === "ready") {
+        realAccountLine = h("div", {
+          className: "muse-real-account muse-real-account--muted",
+          title: t("settings.identityUnknownHint"),
+        },
+        h("span", { className: "muse-real-account-text" }, t("settings.identityUnknown")),
+        h("button", {
+          type: "button",
+          className: "muse-text-btn",
+          disabled: disabled || busy,
+          onClick: () => void onAction("read-identity", account.id),
+        }, t("settings.readIdentity")));
+      }
+      const saveRename = async () => {
+        const trimmed = renameDraft.trim();
+        if (!trimmed || trimmed === (account.label || account.id)) {
+          setRenaming(false);
+          return;
+        }
+        const ok = await onAction("rename", account.id, { label: trimmed });
+        if (ok) setRenaming(false);
+      };
+
       return h("article", { className: "muse-account" },
         h("div", { className: "muse-account-top" },
-          h("div", { className: "muse-identity" },
-            h("button", { type: "button", className: "muse-name muse-disclosure", "aria-expanded": expanded,
-              "aria-controls": expanded ? detailsId : undefined, title: t(expanded ? "settings.closeDetails" : "settings.manage"),
-              onClick: () => { setExpanded(!expanded); setConfirming(false); } }, account.label || account.id),
-            account.selected && h("span", { className: "muse-chip", title: t("settings.selectedHint") }, t("settings.selected")),
-            h("span", { className: "muse-state", "data-tone": statusTone }, stateLabel)),
+          h("div", { className: "muse-identity-col" },
+            h("div", { className: "muse-identity" },
+              h("button", { type: "button", className: "muse-name muse-disclosure", "aria-expanded": expanded,
+                "aria-controls": expanded ? detailsId : undefined, title: t(expanded ? "settings.closeDetails" : "settings.manage"),
+                onClick: () => { setExpanded(!expanded); setConfirming(false); setRenaming(false); } }, displayAccountLabel),
+              account.selected && h("span", { className: "muse-chip", title: t("settings.selectedHint") }, t("settings.selected")),
+              h("span", { className: "muse-state", "data-tone": statusTone }, stateLabel),
+              duplicateLabels && h("span", { className: "muse-tag muse-tag--warn", title: t("settings.duplicateAccountHint") },
+                t("settings.duplicateAccount", { labels: duplicateLabels }))),
+            realAccountLine),
           primaryAction),
         h("div", { className: "muse-allowance", "data-tone": tone },
           h("div", { className: "muse-allowance-line" },
             h("span", null, t("settings.scope")),
-            hasQuota ? h("strong", null, t("pill.usedShort", { pct: quota.usedPct }))
+            hasQuota
+              ? h("strong", null, t(unconfirmedPeriod ? "pill.previous" : "pill.usedShort", { pct: quota.usedPct }))
               : h("span", { className: "muse-meta" }, t(needsSignIn ? "settings.signInForQuota" : "settings.quotaNeverShort")),
-            tone === "high" && h("span", { className: "muse-meta" }, t("settings.quotaHigh")),
-            tone === "full" && h("span", { className: "muse-meta" }, t("settings.quotaFull")),
-            quota?.stale && h("span", { className: "muse-meta" }, t("settings.quotaStale")),
+            !unconfirmedPeriod && tone === "high" && h("span", { className: "muse-meta" }, t("settings.quotaHigh")),
+            !unconfirmedPeriod && tone === "full" && h("span", { className: "muse-meta" }, t("settings.quotaFull")),
+            isQuotaStale && h("span", { className: "muse-meta" }, t("settings.quotaStale")),
             !needsSignIn && h("button", { type: "button", className: "muse-text-btn", disabled: disabled || busy,
               onClick: () => onAction("refresh-quota", account.id) }, t("settings.refreshShort"))),
           hasQuota && h("progress", { max: 100, value: quota.usedPct, "aria-label": t("settings.scope") })),
         h("div", { className: "muse-account-meta" },
-          quota?.plan && h("span", null, quota.plan),
-          quota?.reset && h("span", null, t("settings.quotaReset") + " " + quota.reset),
+          normalizePlanLabel(quota?.plan) && h("span", null, normalizePlanLabel(quota?.plan)),
+          resetText && h("span", null,
+            t(bareDateUnverified ? "settings.quotaResetRecorded" : "settings.quotaReset") + " " + (
+              resetPassed
+                ? resetText + " · " + t("settings.quotaResetPassed")
+                : bareDateUnverified
+                  ? resetText + " · " + t(bareDateStale ? "settings.quotaResetMaybePassed" : "settings.quotaResetPending")
+                  : resetText
+            )),
           account.running && h("span", null, t("settings.running")),
           probe?.checkedAt && probeNode,
           h("span", null, (zh ? "旁聊规则 · " : "Side-chat rule · ") + ruleStatus(latest, zh))),
-        quota?.error && h("p", { className: "muse-warning" }, quota.error),
+        quota?.error && h("p", { className: "muse-warning" }, formatAccountLabel(quota.error, hideIdentity)),
         expanded && h("div", { id: detailsId, className: "muse-account-details" },
           h("div", { className: "muse-account-meta" },
             h("span", null, t("settings.lastUsed") + " " + (account.lastUsedAt ? relativeTime(account.lastUsedAt, locale) : t("settings.never"))),
@@ -1165,14 +1736,53 @@ window.__ModuleLoader__.load({
             state: account.memoryRule, suffix: "memory-rule", button, zh, locale, pending: rowPending }),
           hasVideoRule && h(AccountRuleActions, { title: zh ? "视频原片优先" : "Original video first",
             state: account.videoRule, suffix: "video-rule", button, zh, locale, pending: rowPending, importable: true }),
+          renaming && h("div", { className: "muse-rename-row" },
+            h("input", {
+              className: "muse-input",
+              value: renameDraft,
+              maxLength: 60,
+              placeholder: t("settings.renamePlaceholder"),
+              "aria-label": t("settings.label"),
+              autoFocus: true,
+              disabled,
+              onChange: (event) => setRenameDraft(event.target.value),
+              onKeyDown: (event) => {
+                if (event.key === "Enter" && !disabled) void saveRename();
+                else if (event.key === "Escape") setRenaming(false);
+              },
+            }),
+            h("button", {
+              type: "button",
+              className: "muse-btn muse-btn--primary",
+              disabled: disabled || renameDraft.trim() === "" || renameDraft.trim() === (account.label || account.id),
+              onClick: () => void saveRename(),
+            }, t("settings.save")),
+            h("button", {
+              type: "button",
+              className: "muse-btn",
+              disabled,
+              onClick: () => setRenaming(false),
+            }, t("settings.cancel"))),
           h("div", { className: "muse-card-actions" },
+            !renaming && h("button", {
+              type: "button",
+              className: "muse-btn",
+              disabled,
+              onClick: () => { setRenameDraft(account.label || account.id); setRenaming(true); },
+            }, t("settings.rename")),
+            !needsSignIn && button(
+              "read-identity",
+              rowPending === "read-identity"
+                ? t("settings.readingIdentity")
+                : t(formattedIdentity ? "settings.refreshIdentity" : "settings.readIdentity"),
+            ),
             button("open-browser", t("settings.openBrowser")), !needsSignIn && button("verify", t("settings.verify")),
             button("probe", t("settings.test")), !account.selected && button("select", t("settings.select")),
             account.running && button("quit-browser", t("settings.quit")),
             !confirming && h("button", { type: "button", className: "muse-text-btn muse-danger", disabled: disabled || busy,
               onClick: () => setConfirming(true) }, t("settings.remove"))),
           confirming && h("div", { className: "muse-confirm" },
-            h("p", null, t("settings.removeConfirm", { label: account.label })),
+            h("p", null, t("settings.removeConfirm", { label: displayAccountLabel })),
             button("remove", t("settings.remove"), { danger: true }),
             h("button", { type: "button", className: "muse-btn", onClick: () => setConfirming(false) }, t("settings.cancel")))),
       );
@@ -1214,7 +1824,7 @@ window.__ModuleLoader__.load({
           h("a", { href: src, download: item.media }, t(item.previewOnly ? "settings.savePreview" : "settings.saveImage"))));
     }
 
-    function HistoryRecord({ task, t, locale, refresh }) {
+    function HistoryRecord({ task, t, locale, refresh, hideIdentity }) {
       const [open, setOpen] = useState(false);
       const [failed, setFailed] = useState(false);
       const [locating, setLocating] = useState(false);
@@ -1254,8 +1864,11 @@ window.__ModuleLoader__.load({
       }
       const kind = t("settings." + (task.kind === "video" ? "video" : "image"));
       const title = task.prompt || task.media || kind;
-      const meta = [kind, task.account, relativeTime(task.at, locale)].filter(Boolean);
+      const taskAccountLabel = formatAccountLabel(task.account, hideIdentity);
+      const meta = [kind, taskAccountLabel, relativeTime(task.at, locale)].filter(Boolean);
       const details = [];
+      const realAccount = formatAccountIdentity(task.accountIdentity, hideIdentity);
+      if (realAccount) details.push([t("pill.realAccount"), realAccount.text]);
       if (Number.isFinite(task.durationMs)) {
         details.push([t("settings.duration"), Math.round(task.durationMs / 1000) + " " + t("settings.seconds")]);
       }
@@ -1293,7 +1906,7 @@ window.__ModuleLoader__.load({
           open && !followUp && task.canRescan && h("button", { type: "button", disabled: !!action, className: "muse-text-btn",
             onClick: () => resolveTask("rescan-images") }, t(action ? "settings.readingTask" : "settings.rescan")),
           !followUp && task.threadUrl && (task.previewOnly || open || locationError) && h("a", { href: task.threadUrl,
-            target: "_blank", rel: "noopener noreferrer", title: task.account }, t("settings.sourceChat"))),
+            target: "_blank", rel: "noopener noreferrer", title: taskAccountLabel }, t("settings.sourceChat"))),
         receipt && h("p", { className: "muse-meta", role: "status" }, receipt),
         locationError && h("p", { className: "muse-warning", role: "alert" }, locationError),
         open && followUp && h(React.Fragment, null,
@@ -1314,7 +1927,7 @@ window.__ModuleLoader__.load({
             confirmClose && h("button", { type: "button", className: "muse-text-btn", disabled: !!action,
               onClick: () => setConfirmClose(false) }, t("settings.cancel")))),
         (task.state !== "delivered" || (open && task.resolvedBy)) && task.note &&
-          h("p", { className: followUp || task.state === "failed" ? "muse-warning" : "muse-meta" }, task.note),
+          h("p", { className: followUp || task.state === "failed" ? "muse-warning" : "muse-meta" }, formatAccountLabel(task.note, hideIdentity)),
         open && details.length > 0 && h("dl", { className: "muse-record-facts" },
           details.map(([label, value]) => h(React.Fragment, { key: label }, h("dt", null, label), h("dd", null, value)))),
         gallery && open && h("div", { className: "muse-gallery" },
@@ -1330,21 +1943,91 @@ window.__ModuleLoader__.load({
             })));
     }
 
-    function HistorySection({ history, t, locale, refresh }) {
+    function HistorySection({ history, accounts, t, locale, refresh, hideIdentity, onToggleHideIdentity }) {
       const [filter, setFilter] = useState("all");
+      const [accountFilter, setAccountFilter] = useState("all");
       const [limit, setLimit] = useState(8);
-      const filtered = history.filter(task => filter === "followUp"
-        ? task.partial || task.missingFile || task.state === "unknown" || task.state === "generated-unsaved" : filter === "all" || task.kind === filter);
+      // Determine whether any single slot holds tasks from multiple real
+      // accounts (after an account switch). Never backfill a task's identity
+      // from `live.identity`.
+      const slotIdentitySets = new Map();
+      for (const task of history) {
+        const slotKey = task.accountId || task.account;
+        if (!slotKey) continue;
+        let set = slotIdentitySets.get(slotKey);
+        if (!set) {
+          set = new Set();
+          slotIdentitySets.set(slotKey, set);
+        }
+        if (task.accountIdentityKey) set.add(task.accountIdentityKey);
+      }
+      const optionKeyFor = (task) => {
+        const slotKey = task.accountId || task.account;
+        if (!slotKey) return "";
+        const ids = slotIdentitySets.get(slotKey);
+        if (ids && ids.size > 1) return `${slotKey}|${task.accountIdentityKey || ""}`;
+        return slotKey;
+      };
+      const accountOptions = (() => {
+        const groups = new Map();
+        const byId = new Map((accounts ?? []).map((entry) => [entry.id, entry]));
+        for (const task of history) {
+          const key = optionKeyFor(task);
+          if (!key) continue;
+          const live = task.accountId ? byId.get(task.accountId) : undefined;
+          const label = formatAccountLabel(live?.label || task.account || key, hideIdentity);
+          const real = formatAccountIdentity(task.accountIdentity, hideIdentity);
+          const existing = groups.get(key);
+          if (!existing) {
+            groups.set(key, { label, primary: real?.primary, mixed: false });
+          } else if (existing.primary !== real?.primary) {
+            existing.mixed = true;
+          }
+        }
+        return [...groups.entries()].map(([key, info]) => [
+          key,
+          !info.mixed && info.primary ? `${info.label} (${info.primary})` : info.label,
+        ]);
+      })();
+      const activeAccountFilter = accountFilter !== "all" && accountOptions.some(([key]) => key === accountFilter)
+        ? accountFilter
+        : "all";
+      const filtered = history.filter((task) => {
+        if (activeAccountFilter !== "all" && optionKeyFor(task) !== activeAccountFilter) return false;
+        return filter === "followUp"
+          ? task.partial || task.missingFile || task.state === "unknown" || task.state === "generated-unsaved"
+          : filter === "all" || task.kind === filter;
+      });
+      const hasHistoryIdentity = history.some((task) =>
+        Boolean(task.accountIdentity) || containsSensitiveIdentifier(task.account));
       return h("section", { className: "muse-pane" },
         h("header", { className: "muse-list-head" },
-          h("h4", null, t("settings.history")),
-          h("span", { className: "muse-meta" }, t("settings.historyCount", { count: filtered.length }))),
-        h("div", { className: "muse-filter", role: "group", "aria-label": t("settings.history") },
-          ["all", "followUp", "image", "video"].map((key) => h("button", { type: "button", key, "aria-pressed": filter === key,
-            onClick: () => { setFilter(key); setLimit(8); } }, t("settings." + key)))),
+          h("div", { className: "muse-list-label" },
+            h("h4", null, t("settings.history")),
+            h("span", { className: "muse-meta" }, t("settings.historyCount", { count: filtered.length }))),
+          hasHistoryIdentity && onToggleHideIdentity && h("div", { className: "muse-list-actions" },
+            h("button", {
+              type: "button",
+              className: "muse-btn muse-btn--quiet muse-privacy-toggle",
+              "aria-pressed": hideIdentity,
+              title: t("settings.privacyToggleHint"),
+              onClick: onToggleHideIdentity,
+            }, h(EyeIcon, { hidden: hideIdentity }), t(hideIdentity ? "settings.showIdentity" : "settings.hideIdentity")))),
+        h("div", { className: "muse-filter-bar" },
+          h("div", { className: "muse-filter", role: "group", "aria-label": t("settings.history") },
+            ["all", "followUp", "image", "video"].map((key) => h("button", { type: "button", key, "aria-pressed": filter === key,
+              onClick: () => { setFilter(key); setLimit(8); } }, t("settings." + key)))),
+          accountOptions.length > 1 && h("select", {
+            className: "muse-input muse-history-account",
+            value: activeAccountFilter,
+            "aria-label": t("settings.filterByAccount"),
+            onChange: (event) => { setAccountFilter(event.target.value); setLimit(8); },
+          },
+          h("option", { value: "all" }, t("settings.allAccounts")),
+          accountOptions.map(([key, label]) => h("option", { key, value: key }, label)))),
         filtered.length === 0 && h("p", { className: "muse-empty" }, t(history.length ? "settings.zeroFilter" : "settings.historyEmpty")),
         filtered.length > 0 && h("div", { className: "muse-records" }, filtered.slice(0, limit).map((task) =>
-          h(HistoryRecord, { key: task.id, task, t, locale, refresh }))),
+          h(HistoryRecord, { key: task.id, task, t, locale, refresh, hideIdentity }))),
         filtered.length > 8 && h("button", { type: "button", className: "muse-btn", onClick: () => setLimit(limit === 8 ? filtered.length : 8) },
           t(limit === 8 ? "settings.showAll" : "settings.less")));
     }
@@ -1410,7 +2093,8 @@ window.__ModuleLoader__.load({
       },
         h("h4", null, t("settings.generationSettings")),
         h("fieldset", { className: "muse-fields", disabled: saving, "aria-label": t("settings.generationSettings") },
-          toggle("showQuotaInComposer", t("settings.fieldPill"), t("settings.fieldPillHint"))),
+          toggle("showQuotaInComposer", t("settings.fieldPill"), t("settings.fieldPillHint")),
+          toggle("autoSubmitRandomName", t("settings.fieldAutoSubmitRandomName"), t("settings.fieldAutoSubmitRandomNameHint"))),
         h("details", { className: "muse-fold" },
           h("summary", null, t("settings.execution")),
           h("fieldset", { className: "muse-fields", disabled: saving, "aria-label": t("settings.execution") },
@@ -1571,6 +2255,8 @@ window.__ModuleLoader__.load({
       const [confirmingMedia, setConfirmingMedia] = useState(false);
       /** The label field is hidden until someone asks to add an account. */
       const [adding, setAdding] = useState(false);
+      /** Mask real account identifiers on screen for screenshots and recordings. */
+      const [hideIdentity, toggleHideIdentity] = useHideIdentity();
       /**
        * Which pane is showing.
        *
@@ -1879,20 +2565,34 @@ window.__ModuleLoader__.load({
                   { className: "muse-list-head" },
                   h("div", { className: "muse-list-label" }, h("h4", null, t("settings.accountsTitle")),
                     accounts.length > 0 && h("span", { className: "muse-meta", "aria-label": t("settings.accountCount", { count: accounts.length }) }, accounts.length)),
-                  h(
-                    "button",
-                    {
-                      type: "button",
-                      className: adding ? "muse-btn muse-btn--quiet" : "muse-btn muse-btn--primary",
-                      disabled: pending !== undefined || busy,
-                      "aria-expanded": adding === true,
-                      onClick: () => {
-                        setAdding((open) => open !== true);
-                        setLabel("");
+                  h("div", { className: "muse-list-actions" },
+                    (accounts.some((account) => account.identity || containsSensitiveIdentifier(account.label)) ||
+                      (snapshot?.history ?? []).some((task) => task.accountIdentity || containsSensitiveIdentifier(task.account))) && h(
+                      "button",
+                      {
+                        type: "button",
+                        className: "muse-btn muse-btn--quiet muse-privacy-toggle",
+                        "aria-pressed": hideIdentity,
+                        title: t("settings.privacyToggleHint"),
+                        onClick: toggleHideIdentity,
                       },
-                    },
-                    adding ? t("settings.cancel") : t("settings.addAccount"),
-                  ),
+                      h(EyeIcon, { hidden: hideIdentity }),
+                      t(hideIdentity ? "settings.showIdentity" : "settings.hideIdentity"),
+                    ),
+                    h(
+                      "button",
+                      {
+                        type: "button",
+                        className: adding ? "muse-btn muse-btn--quiet" : "muse-btn muse-btn--primary",
+                        disabled: pending !== undefined || busy,
+                        "aria-expanded": adding === true,
+                        onClick: () => {
+                          setAdding((open) => open !== true);
+                          setLabel("");
+                        },
+                      },
+                      adding ? t("settings.cancel") : t("settings.addAccount"),
+                    )),
                 ),
                 (adding || accounts.length === 0 || accounts.some(account => account.status === "new" || account.status === "needs-login")) &&
                   h("p", { className: "muse-meta" }, t("settings.regionHint")),
@@ -1965,14 +2665,15 @@ window.__ModuleLoader__.load({
                           busy,
                           pending,
                           pendingAccount,
-                          onAction: (action, accountId) => void runAction(action, accountId),
+                          hideIdentity,
+                          onAction: (action, accountId, extra) => runAction(action, accountId, extra),
                         }),
                       ),
                     ),
               ),
             ),
         /* ---- history pane ---- */
-        pane === "history" && snapshot ? h(HistorySection, { history: snapshot.history ?? [], t, locale, refresh: load }) : null,
+        pane === "history" && snapshot ? h(HistorySection, { history: snapshot.history ?? [], accounts, t, locale, refresh: load, hideIdentity, onToggleHideIdentity: toggleHideIdentity }) : null,
         /* ---- advanced pane ---- */
         pane !== "advanced"
           ? null

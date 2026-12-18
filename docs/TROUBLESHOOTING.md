@@ -20,6 +20,8 @@
 | Muse 提示内容不符合政策 | 查看插件附带的 Muse 原话，按具体原因调整描述。若显示超时，错误里的页面末尾文字有助于判断 Muse 当时返回了什么。 |
 | 额度耗尽或限流 | 查看该账号的额度读数和上游给出的重置或重试时间。任务遇到这两类限制会停止。 |
 | 页面打不开或登录失效 | 在该账号的浏览器窗口打开 muse.ai，确认网页可达并重新验证登录。插件用本机的 Chrome、Chromium 或 Edge，为每个账号单独保存浏览器配置。 |
+| 指定账号被拦截（提示身份未核实或账号已变化） | 按邮箱、手机号等真实身份点名时，发送前和浏览器运行中的实时查额度会核实登录人。打开「设置 → Muse」，点对应账号行的「读取账号」（单槽位未运行时会临时无头启动读完即关）或「验证登录」核对真实账号；若同一浏览器目录换了号，旧额度与冷却会被清空。普通槽位 ID 或自定义名称只选浏览器槽位，不自动核验登录人是否更换。 |
+| 额度显示上次读数、页面占用或未读到 | 已过重置时间的旧读数会提示待刷新核验；页面正被生成任务占用或浏览器未运行时不会抢占页面或冷启动窗口，查额度会直接返回带「未实时核验」标记的缓存值（或暂无可用读数说明），待生成结束后自动更新或在浏览器运行时点「刷新」。 |
 | 旁聊规则显示「待确认」 | 展开账号查看时间和回执，点「重新读取回执」。连通测试会向 Muse 发送测试消息，设置和移除规则会在主聊天发送请求，重读回执仅查看已有回复。 |
 
 ### 读成片的真实宽高和时长
@@ -66,6 +68,8 @@ Muse 现已在[中国香港上线](https://apps.apple.com/hk/app/muse-from-meta/
 | Muse declined the content | Read Muse’s quoted reply and revise the prompt accordingly. A timeout may include the last text from the page, which can help identify the upstream response. |
 | The account is out of allowance or rate-limited | Check the account reading and any reset or retry time supplied by Muse. Either limit stops the task. |
 | Muse is unreachable or the sign-in expired | Open muse.ai in that account’s browser window, check connectivity, then verify sign-in. The plugin uses the local Chrome, Chromium or Edge installation and a separate browser profile per account. |
+| A named account is blocked (identity unconfirmed or switched) | Naming an account by email or phone triggers live identity checks before sending and during live usage reads while that browser is running. Open **Settings → Muse** and select **Identify** (which may briefly launch a headless window for that single slot and close it afterwards) or **Verify** to confirm the signed-in account. Switching accounts inside a profile clears the previous account’s cached quota and cooldown; naming by ordinary slot ID or custom label selects the browser slot without guaranteeing the signed-in person never changed. |
+| Usage shows a previous reading, page busy, or unavailable | Readings past their reset time are flagged for refresh rather than treated as current. While a generation owns the page or the browser is closed, usage queries never interrupt work or cold-launch Chrome — they return cached status explicitly marked as unverified (or explain why no reading is available). |
 | A side-chat rule is unconfirmed | Expand the account, review the timestamp and select **Check chat receipt**. The connectivity test sends a test message. Setting or removing a rule sends a request in the main chat. Checking its receipt only reads existing replies. |
 
 ### Reading a video's real dimensions and duration

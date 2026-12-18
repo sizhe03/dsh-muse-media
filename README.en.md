@@ -35,7 +35,9 @@
 > **[Muse is now available in Hong Kong](https://apps.apple.com/hk/app/muse-from-meta/id6760173601).** In mainland China, sign in to [Muse](https://muse.ai/) before installing and try image and video generation separately — access can differ.
 
 > [!TIP]
-> **1.5.2 fixes periodic stalls when opening chats on Windows.** After you update and restart DSH, Muse cleans up stale read-only reference copies in the background. Original files and generated media stay intact. The version check now admits DSH 0.3.x from 0.3.0-rc.1 onward, including later RCs.
+> **Before using 1.6.0, review [automatic name submission](#install-and-sign-in). It is enabled by default.**
+>
+> You can now verify the signed-in account, edit its label and spot duplicate logins. Exact reset times appear in your local time zone. If a video was generated but never saved, open **Muse accounts → History → Needs attention**, expand the task and select **Recover output**. This checks the original conversation without generating another video.
 
 ---
 
@@ -104,6 +106,11 @@ I use the plugin to keep the cost of exploring ideas down on commercial projects
 
 ## Install and sign in
 
+> [!IMPORTANT]
+> **Some Muse accounts now see “Add your full name.”** Version 1.6.0 enables **Auto-fill and submit random name** by default, including on upgrades with no prior preference. Once the plugin verifies the signed-in account and finds a single standard prompt with both fields empty, it submits a locally generated random name once without asking for confirmation. This may change your account profile. Turning the setting off does not undo a submission.
+>
+> To enter your own name, turn this off under **Muse accounts → Settings → Generation & display** and save before using the account. If a field is already filled, the account cannot be confirmed, or Muse asks for a real name, ID, verification or consent, complete the prompt yourself in Muse.
+
 **Requirements**
 - **Chrome, Chromium, or Edge** installed locally (the plugin drives your local browser over CDP; no browser is bundled)
 - Your own **Muse account** (a free account works)
@@ -150,7 +157,7 @@ State the **number of rounds, images per round, and call limit** in the same DSH
 This request allows **up to 3 generation calls**. Run the rounds in order, with A through D together in one prompt per round — never split them into parallel calls. Each round can request 1 to 4 images, and Muse may return fewer; if only one image comes back in the first round, keep it, report `1/4` and move to round 2.
 
 > [!TIP]
-> The plugin uses the current DSH user message and round number to block duplicate submissions, though it cannot recognize every phrasing. Keep the explicit **call limit** and **instructions for missing images** in your request.
+> Each numbered image round can run once per DSH user message, even if you switch accounts or change the prompt. Send a new message to start a separate work. Include the **call limit** and **instructions for missing images** in your request.
 
 ---
 
@@ -178,7 +185,7 @@ When a delivery needs follow-up, recover what Muse already created before spendi
 | --- | --- |
 | **Delivered, but missing images** | Find the image task in the 40 most recent records, expand it, and select **Check for more images** — or ask DSH to “Retrieve the images from task `<taskId>` without generating anything.” |
 | **Marked “Preview only”** | Its download is the preview image. Open the original Muse conversation from the record to look for the full-size download without regenerating. |
-| **Status “Outcome unknown”** | Open its history entry and select **Recover output** to check the original Muse message. You can also attach a file you downloaded manually, open Muse, or end follow-up. |
+| **Status “Outcome unknown”** | For images and videos, expand the history entry and select **Recover output** to check the original account and message without generating again. If the button is unavailable, attach a file you downloaded manually. `muse_read_images` only reads delivered images. |
 
 *Note: Older tasks without a saved conversation URL or message ID may only have local files available, or can be checked directly in Muse’s conversation history.*
 
@@ -186,11 +193,16 @@ When a delivery needs follow-up, recover what Muse already created before spendi
 
 ## Accounts, usage and side chats
 
-- **Read usage**: The weekly figure beside the composer belongs to the displayed Muse account (the account you are viewing while idle, or the account running during generation). Hover for the reset date, or refresh the reading in Accounts.
-- **Choose an account**: New work defaults to an available account whose **weekly allowance resets soonest**. Ask “Use acc-02 for this video” to select one explicitly; if that account becomes unavailable, the task stops. Edits and pinned chats use the original account. Usage queries accept an account name and default to the account selected in Settings.
+- **Identify, rename, and spot duplicates**: During sign-in, verification, or when you manually select **Identify** on an account row, the plugin confirms the signed-in account from restricted session/settings controls or a short-lived Meta Accounts Center background tab in that same browser profile. Selecting **Identify** on a single idle slot may briefly launch a headless browser for that slot and close it immediately after reading; opening Settings never batch-launches accounts, and **Refresh** for usage never cold-launches a closed browser. You can **Rename** an account’s display label in place without changing its underlying profile `id`, and duplicate sign-ins across slots are flagged automatically.
+- **Hide accounts and privacy boundary**: Email addresses and phone numbers are personal information. The **Hide accounts** toggle in Settings masks them in the UI only (account cards, tooltips, error notices, dropdowns, search, and history) and stores the toggle in browser `localStorage`; it **does not provide anonymity and does not modify files on disk**. `state.json` may still store personal identifiers (email, phone handle, or display name) to distinguish slots. Logs, tool errors, `muse_quota` receipts, and the account label/identity fields in `tasks.json` redact emails and phone numbers, while **prompts and reference filenames in `tasks.json` are saved verbatim** (if your prompt or filename includes an email or phone number, it remains there). Review `state.json`, `tasks.json`, and screenshots before sharing diagnostics. Passwords, cookies, and session tokens are never read or stored.
+- **Choose an account and guard against switches**: New work defaults to an available account whose **weekly allowance resets soonest**. Explicit selection distinguishes slot names from real identities:
+  - By **ordinary slot ID** (such as `acc-02`) or **ordinary custom label**: selects that browser profile slot, without guaranteeing that the signed-in person inside that profile has not changed externally.
+  - By **email or phone handle**: triggers live identity verification before sending a generation and during live usage checks while that account’s browser is running; ambiguity, label/identity collisions, account switches, or failed live verification stop the call rather than silently substituting another slot. Switching accounts inside a slot clears the previous account’s cached quota and cooldown; edits and pinned chats always stay on the original account.
+- **Read usage and status hints**: The weekly figure beside the composer belongs to the displayed Muse account (the account you are viewing while idle, or the account running during generation). Hover for the reset time, or select **Refresh** in Accounts (never cold-launching a closed browser). When that account’s browser is closed, `muse_quota` returns the stored cached reading explicitly marked as offline and unverified — whether queried by slot ID, custom label, or email — rather than cold-launching Chrome or rejecting all cached receipts. Reset times use your local time zone, a four-digit year and a 24-hour clock. If Muse supplies no valid timestamp, the original date label is shown. Formatting leaves stored values intact. The UI follows your selected language and `muse_quota` receipts use Chinese. Both the UI and `muse_quota` distinguish current-cycle readings, **expired previous readings** (clearing current-cycle full/low warnings and asking to refresh), **busy-page caches** (including a prior failed read, keeping `0%` distinct from no history), **offline caches**, and **actual read failures** (preserving redacted failure reasons across the 60-second failure cache).
 - **Keep projects separate**: By default, after a new account’s first verified sign-in, the plugin sends a rule to the **main Muse chat** asking Muse to use only the current side chat’s context (read the full rule in Settings). Existing accounts can request it manually; turning off automatic setup applies to future accounts.
 - **Original video first**: On first verified sign-in, new accounts also ask Muse to deliver the first video from each run and wait for instructions before reworking it. This rule has its own switch and can be set, removed, or rechecked from the account row.
 - **Check or remove the rule**: Expand an account to see the time and Muse’s reply to the last set or removal request. If unconfirmed, **Check chat receipt** reads the existing conversation again. Removal identifies the rule by its name, `DSH-Muse-旁聊独立-v1`, and asks Muse to avoid repeating it; its effect on a particular generation still depends on Muse.
+- **Auto-fill and submit random name (enabled by default)**: When Muse shows a single “Add your full name” prompt with both fields blank, the plugin checks the active account, generates a random name locally and submits it once. It does not log or store the generated name. If the account cannot be verified, the form is prefilled, another dialog is open, or verification or consent is required, you’ll need to handle the prompt yourself. To fill it yourself instead, turn off **Auto-fill and submit random name** under **Muse accounts → Settings → Generation & display** and select **Save** (or set `autoSubmitRandomName: false` in configuration). Turning it off does not revert names already submitted; please check Muse’s own terms for profile requirements.
 
 ### Usage display and common settings
 
@@ -205,6 +217,7 @@ When a delivery needs follow-up, recover what Muse already created before spendi
 | Setting | Default | Purpose |
 | --- | :---: | --- |
 | `autoSetMemoryRule` | `true` | Write the side-chat rule after a new account's first verified sign-in. Turning it off affects only accounts added later; rules already written are not removed. |
+| `autoSubmitRandomName` | `true` | When Muse asks to complete blank first and last name fields, generate a random name locally and submit it directly to the current Muse account. Turn off to fill manually; previously submitted names are not reverted. |
 | `showQuotaInComposer` | `true` | Show weekly usage beside the composer |
 | `headlessAfterLogin` | `true` | Generate in the background after sign-in |
 | `idleReapSeconds` | `600` | Seconds before closing an idle browser. Use `0` to keep it open. |

@@ -7,6 +7,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 
 const INDEX_PATH = "market-index.json";
 
@@ -18,13 +19,14 @@ test("the market index exists and parses as JSON", () => {
 });
 
 test("the index passes the Host's validator", async () => {
-  const validatorPath = "E:/deepseek/resources/app/dsh/node_modules/@deepseek-ai/dsh-plugin-market-index/lib/index.js";
+  const appDir = (process.env.DSH_APP_DIR || "E:/deepseek").replace(/[\\/]+$/, "");
+  const validatorPath = `${appDir}/resources/app/dsh/node_modules/@deepseek-ai/dsh-plugin-market-index/lib/index.js`;
   if (!existsSync(validatorPath)) {
     // Without the Host checkout the validator cannot run; skip rather than assert a guess.
     return;
   }
 
-  const { parseMarketIndex, marketInstallTarget } = await import(`file:///${validatorPath}`);
+  const { parseMarketIndex, marketInstallTarget } = await import(pathToFileURL(validatorPath).href);
   const index = JSON.parse(readFileSync(INDEX_PATH, "utf8"));
   const url = "https://raw.githubusercontent.com/sizhe03/dsh-muse-media/main/market-index.json";
 

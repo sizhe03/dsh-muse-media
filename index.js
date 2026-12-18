@@ -27,7 +27,6 @@ import {
   chmodSync,
   copyFileSync,
   mkdirSync,
-  createReadStream,
   statSync,
   lstatSync,
   writeFileSync,
@@ -60,14 +59,38 @@ const VERSION = (() => {
 })();
 
 import { imageTool, videoTool, quotaTool, MAX_IMAGE_REFERENCES, MAX_VIDEO_REFERENCES } from "./lib/tools.js";
-import { ImageRequests } from "./lib/image-request.js";
+import { ImageRequests, roundRequestKey } from "./lib/image-request.js";
 import { readImagesTool } from "./lib/read-images.js";
 import { asRecord, nonEmpty } from "./lib/values.js";
 import { MuseBrowser, MusePaths, locateChrome } from "./lib/browser.js";
-import { MusePage, THREAD_URL, imagePixelSize, isPromptComplete, museThreadUrl, formatReadyDiagnostic } from "./lib/muse.js";
+import { MusePage, THREAD_URL, imagePixelSize, isPromptComplete, museThreadUrl, formatReadyDiagnostic, readMetaAccountIdentity } from "./lib/muse.js";
 import { canTraceFreshTask, importTaskFile, legacyThreadUrl, LEGACY_INDEPENDENT_HINT, needsFollowUp, visitTaskThread } from "./lib/recovery.js";
+import {
+  handleProfileGate,
+  PROFILE_GATE_POST_SEND_MESSAGE,
+  PROFILE_GATE_PRE_SEND_MESSAGE,
+  PROFILE_GATE_RESCAN_MESSAGE,
+  ProfileGateLedger,
+} from "./lib/profile-gate.js";
 import { MAIN_CHAT, SIDE_CHAT_RULE, VIDEO_RULE, findVideoRequest, ruleMessage, readRuleReply, readyRuleChat } from "./lib/memory-rule.js";
 import { AccountStore, TaskStore, ThreadLibrary, ACCOUNT_STATUS, TASK_STATE } from "./lib/store.js";
+import { MEDIA_PREFIX, MIME_BY_EXT, registerHttpRoutes } from "./lib/http.js";
+import {
+  canonicalIdentityKeyForInput,
+  findDuplicateIdentities,
+  identityFingerprint,
+  identityKey,
+  isIdentityConfirmed,
+  maskIdentity,
+  mergeIdentity,
+  normalizePhoneIdentifier,
+  redactAccountLabel,
+  redactSensitiveText,
+} from "./lib/identity.js";
+
+/** Redact email/phone PII inside an account label before exposing it to logs, tasks, or the model. */
+const safeAccountLabel = (label) => redactAccountLabel(label);
+import { formatQuotaReset, normalizePlanLabel, pickPublicQuota } from "./lib/quota.js";
 import {
   FAILURE,
   MuseFailure,
@@ -81,7 +104,25 @@ import {
   isReadingStale,
   resetOrdinal,
   isPageStuck,
+  validResetAt,
 } from "./lib/pool.js";
+
+/** Non-enumerable key carrying internal identity verification metadata between `readQuota` and `quotaView`. */
+const QUOTA_VERIFICATION = Symbol("muse.quotaVerification");
+
+function attachQuotaVerification(quota, verification) {
+  if (!quota || typeof quota !== "object") return quota;
+  Object.defineProperty(quota, QUOTA_VERIFICATION, {
+    value: verification,
+    enumerable: false,
+    configurable: true,
+  });
+  return quota;
+}
+
+function readQuotaVerification(quota) {
+  return quota?.[QUOTA_VERIFICATION];
+}
 import { mintCode, monotonicNow, probeMessage, runProbe } from "./lib/probe.js";
 
 /**
@@ -92,25 +133,6 @@ import { mintCode, monotonicNow, probeMessage, runProbe } from "./lib/probe.js";
  */
 const MAIN_CHAT_URL = "https://muse.ai/";
 
-/** Routes owned by this plugin. */
-const QUOTA_PATH = "/plugins/dsh-muse-media/quota";
-/**
- * Media route.
- *
- * The registered prefix must have **no trailing slash**. The Host matches a
- * prefix route with `pathname === prefix || pathname.startsWith(prefix + "/")`,
- * so a registered value ending in `/` produces `…/media//<file>` and never
- * matches the request `…/media/<file>` — every playback URL answered 404 while
- * the account routes looked fine. The separator is added by the matcher, not by
- * us.
- */
-const MEDIA_ROUTE = "/plugins/dsh-muse-media/media";
-/** The URL prefix a delivered file is exposed under. */
-const MEDIA_PREFIX = `${MEDIA_ROUTE}/`;
-const ACCOUNTS_PATH = "/plugins/dsh-muse-media/accounts";
-const ACCOUNTS_ACTION_PATH = "/plugins/dsh-muse-media/accounts/action";
-const TASK_FILE_PATH = "/plugins/dsh-muse-media/task-file";
-
 /** Media kinds the plugin can deliver. */
 const MEDIA_EXT = {
   "image/png": ".png",
@@ -120,17 +142,6 @@ const MEDIA_EXT = {
   "video/mp4": ".mp4",
   "video/webm": ".webm",
   "video/quicktime": ".mov",
-};
-
-const MIME_BY_EXT = {
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".webp": "image/webp",
-  ".gif": "image/gif",
-  ".mp4": "video/mp4",
-  ".webm": "video/webm",
-  ".mov": "video/quicktime",
 };
 
 /** Defaults; `cordis.patch.yml` restates them so users can edit them. */
@@ -169,6 +180,7 @@ const DEFAULTS = {
   debugPortBase: 19_220,
   autoSetMemoryRule: true,
   autoSetVideoRule: true,
+  autoSubmitRandomName: true,
 };
 
 /**
@@ -194,157 +206,6 @@ function resolveHome(config) {
   const fromEnv = nonEmpty(process.env.DSH_HOME);
   if (fromEnv !== undefined) return fromEnv;
   return join(homedir(), ".dsh");
-}
-
-/* ------------------------------------------------------------------ */
-/* Request gates                                                       */
-/* ------------------------------------------------------------------ */
-
-function hostnameOf(host) {
-  const raw = String(host ?? "").trim().toLowerCase();
-  if (raw === "") return "";
-  if (raw.startsWith("[")) {
-    const end = raw.indexOf("]");
-    if (end === -1) return raw;
-    const after = raw.slice(end + 1);
-    if (after !== "" && !/^:\d+$/.test(after)) return raw;
-    return raw.slice(0, end + 1);
-  }
-  const colon = raw.lastIndexOf(":");
-  if (colon !== -1 && /^\d+$/.test(raw.slice(colon + 1))) return raw.slice(0, colon);
-  return raw;
-}
-
-function isLoopbackHostname(name) {
-  if (name === "localhost" || name === "[::1]" || name === "::1") return true;
-  const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(name);
-  if (match === null) return false;
-  const octets = match.slice(1, 5).map(Number);
-  if (octets.some((octet) => octet > 255)) return false;
-  return octets[0] === 127;
-}
-
-function isIpLiteral(value) {
-  const text = String(value ?? "").trim();
-  if (text === "") return false;
-  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(text)) return text.split(".").every((part) => Number(part) <= 255);
-  return /^[0-9a-f:]+$/i.test(text) && text.includes(":");
-}
-
-function hostIsLoopback(host) {
-  const name = hostnameOf(host);
-  return name !== "" && isLoopbackHostname(name);
-}
-
-function hostIsLocal(host, localAddress) {
-  const name = hostnameOf(host);
-  if (name === "") return false;
-  if (isLoopbackHostname(name)) return true;
-  if (name === "0.0.0.0" || name === "[::]") return false;
-  const local = String(localAddress ?? "").trim().toLowerCase();
-  if (local === "") return false;
-  const bare = (value) => (value.startsWith("[") && value.endsWith("]") ? value.slice(1, -1) : value);
-  return bare(name) === bare(local);
-}
-
-function originIsLocal(origin, localAddress) {
-  if (origin === undefined || String(origin).trim() === "") return true;
-  try {
-    const url = new URL(String(origin));
-    if (url.protocol !== "http:" && url.protocol !== "https:") return false;
-    return isLoopbackHostname(url.hostname) || hostIsLocal(url.hostname, localAddress);
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Whether a request may drive the settings card and the media route.
- *
- * Two checks, and the second is the load-bearing one on a deployment that binds
- * a concrete LAN address instead of loopback:
- *
- * 1. **Host names this machine** — loopback, or the address the socket was
- *    accepted on. This is what stops DNS rebinding: the attacker's page sends
- *    `Host: evil.example` while its socket lands here, and the name never
- *    matches.
- * 2. **The peer is this machine** — a browser on another machine reaching the
- *    same LAN listener reports its own address as the peer, so it is refused
- *    even though its Host is spelled correctly.
- *
- * This gate is deliberately broader than loopback because the Web GUI is
- * commonly opened at a LAN address. It is still not reachable from the network:
- * condition (2) refuses every peer that is not this machine.
- *
- * **The quota route does not use this gate.** A8 is literal — "本机回环请求正常
- * 返回；非回环请求返回 403" — so that route keeps its own strict check below, and
- * the composer pill reads its numbers from the account snapshot instead.
- */
-function sameMachineRequest(req) {
-  const localAddress = req.socket?.localAddress;
-  if (!hostIsLocal(req.headers.host, localAddress)) return { ok: false, reason: "host not local" };
-  if (!isSameMachine(req.socket?.remoteAddress, localAddress)) return { ok: false, reason: "peer not local" };
-  if (!originIsLocal(req.headers.origin, localAddress)) return { ok: false, reason: "cross-origin refused" };
-  return { ok: true };
-}
-
-/**
- * Whether a request arrived over the loopback interface itself.
- *
- * A8 verbatim, with no inference: the Host must name loopback, the connection
- * must have been accepted on a loopback address, and the peer must be loopback.
- * `localhost` and the whole 127/8 range count, which is how the harness's own
- * trust layer spells it.
- *
- * On a deployment that binds only a LAN address this route answers 403 to
- * everything, including a local browser. That is the spec's own answer, so the
- * pill does not depend on it — it reads `/accounts`.
- */
-function loopbackRequest(req) {
-  const localAddress = String(req.socket?.localAddress ?? "").trim();
-  const remote = String(req.socket?.remoteAddress ?? "").trim();
-  if (!hostIsLoopback(req.headers.host)) return { ok: false, reason: "loopback only" };
-  const localLoop = isLoopbackHostname(localAddress) || localAddress === "::1";
-  const peerLoop =
-    isLoopbackHostname(remote) || remote === "::1" || remote === "::ffff:127.0.0.1";
-  if (!localLoop || !peerLoop) return { ok: false, reason: "loopback only" };
-  return { ok: true };
-}
-
-function isSameMachine(remote, local) {
-  const peer = String(remote ?? "").trim();
-  if (peer === "") return false;
-  if (isLoopbackHostname(peer) || peer === "::1" || peer === "::ffff:127.0.0.1") return true;
-  if (!isIpLiteral(peer)) return false;
-  const bound = String(local ?? "").trim();
-  if (bound === "") return false;
-  const bare = (value) => (value.startsWith("[") && value.endsWith("]") ? value.slice(1, -1) : value);
-  return bare(peer) === bare(bound);
-}
-
-function json(res, status, value) {
-  const body = JSON.stringify(value);
-  res.statusCode = status;
-  res.setHeader("content-type", "application/json; charset=utf-8");
-  res.setHeader("cache-control", "no-store");
-  res.end(body);
-}
-
-async function readBody(req, limit = 256 * 1024) {
-  const chunks = [];
-  let total = 0;
-  for await (const chunk of req) {
-    total += chunk.length;
-    if (total > limit) throw new Error("请求体过大。");
-    chunks.push(chunk);
-  }
-  if (total === 0) return {};
-  const text = Buffer.concat(chunks).toString("utf8");
-  try {
-    return JSON.parse(text);
-  } catch {
-    return {};
-  }
 }
 
 /** True when the thrown value means "the page is gone". */
@@ -373,6 +234,8 @@ class MuseRuntime {
   #imageRequests;
   #quotaCache = new Map();
   #quotaInFlight = new Map();
+  /** Separate in-flight map for quota reads that require live identity verification. */
+  #quotaVerifiedInFlight = new Map();
   /**
    * Retry instants named by a rate limit, per account.
    *
@@ -384,10 +247,13 @@ class MuseRuntime {
   #attachments;
   /** Optional Host capability for persisting settings changes. */
   #configEditor;
+  #profileGateLedger;
+  #profileGateInFlight = new Map();
 
   constructor({ getConfig, log }) {
     this.#config = getConfig;
-    this.#log = log;
+    const safeLog = (message) => log(redactSensitiveText(message));
+    this.#log = safeLog;
     const config = getConfig() ?? {};
     this.#paths = new MusePaths(resolveHome(config)).ensure();
     this.#accounts = new AccountStore(this.#paths.stateFile).load();
@@ -405,7 +271,8 @@ class MuseRuntime {
       }
     }
     if (changed) this.#threads.save();
-    this.#browser = new MuseBrowser({ paths: this.#paths, getConfig, log });
+    this.#browser = new MuseBrowser({ paths: this.#paths, getConfig, log: safeLog });
+    this.#profileGateLedger = new ProfileGateLedger(this.#paths.root);
   }
 
   get accounts() {
@@ -491,6 +358,7 @@ class MuseRuntime {
     const RULES = {
       autoSetVideoRule: (value) => (typeof value === "boolean" ? value : undefined),
       autoSetMemoryRule: (value) => (typeof value === "boolean" ? value : undefined),
+      autoSubmitRandomName: (value) => (typeof value === "boolean" ? value : undefined),
       headlessAfterLogin: (value) => (typeof value === "boolean" ? value : undefined),
       showQuotaInComposer: (value) => (typeof value === "boolean" ? value : undefined),
       idleReapSeconds: (value) => clampInt(value, 0, 86_400, 0),
@@ -553,6 +421,8 @@ class MuseRuntime {
     }
     merged.autoSetMemoryRule = typeof config.autoSetMemoryRule === "boolean"
       ? config.autoSetMemoryRule : config.independentGeneration !== false;
+    merged.autoSubmitRandomName = typeof config.autoSubmitRandomName === "boolean"
+      ? config.autoSubmitRandomName : true;
     return merged;
   }
 
@@ -709,6 +579,14 @@ class MuseRuntime {
   // prompt, revision, account switch, or a scan of an unrelated conversation.
   async readImages(taskId) {
     let task = this.#tasks.recent().find(row => row.id === taskId);
+    if (task?.kind === "video") {
+      const hint = needsFollowUp(task) || this.#missingDeliveredFile(task)
+        ? "请在「Muse 账号 → 生成记录」展开该视频，点「找回成品」核对原对话。若没有此按钮，可关联已下载的视频文件。"
+        : "请在「Muse 账号 → 生成记录」查看该视频的状态和已保存的文件。";
+      throw new MuseFailure("这是视频任务，muse_read_images 只读取图片。" + hint + "本次未发送生成请求。", {
+        code: "INVALID_ARGS", kind: FAILURE.INVALID,
+      });
+    }
     if (task?.kind !== "image" || task.state !== TASK_STATE.DELIVERED) {
       throw new MuseFailure("最近记录中没有这个已交付的生图任务。未发送请求，请核对 taskId 或在生成记录中处理。", {
         code: "INVALID_ARGS", kind: FAILURE.INVALID,
@@ -780,8 +658,15 @@ class MuseRuntime {
           }
           if (!url) throw new Error("未能唯一定位生成时的 Muse 对话。可在 Muse 核对后关联已下载的文件。");
           return visitTaskThread(this.#browser, { ...task, turn, messageId: museThreadUrl(task.threadUrl) ? task.messageId : undefined }, url, {
-            review, visible: !this.settings().headlessAfterLogin, log: this.#log,
+            review, rescan, visible: !this.settings().headlessAfterLogin, log: this.#log,
             parent: rescan ? undefined : task.parentTaskId && this.#tasks.get(task.parentTaskId),
+            onProfileGate: (page, opts) =>
+              this.#resolveProfileGate(page, task.accountId, {
+                connection: opts?.connection,
+                expectedFingerprint: task.accountIdentityKey,
+                phase: rescan ? "rescan" : "recovery",
+                deadline: Math.min(opts?.deadline ?? Infinity, Date.now() + 15_000),
+              }),
             onRound: round => {
               if (round.threadUrl === url && round.turn === turn && round.messageId) {
                 this.#tasks.update(taskId, round);
@@ -802,7 +687,10 @@ class MuseRuntime {
         if (!expectedId || media.messageId !== expectedId || media.threadUrl !== url || media.kind !== task.kind) {
           throw new Error("无法确认成品属于这条消息。");
         }
-        if (media.previewOnly) throw new Error("目前只能读到预览图。记录仍待处理，可稍后找回原图。");
+        if (media.previewOnly) {
+          if (media.profileGateBlocked) throw new Error(rescan ? PROFILE_GATE_RESCAN_MESSAGE : PROFILE_GATE_POST_SEND_MESSAGE);
+          throw new Error("目前只能读到预览图。记录仍待处理，可稍后找回原图。");
+        }
         if (task.kind === "video") {
           file = this.#storeMedia(media, task.kind).file;
         }
@@ -931,7 +819,7 @@ class MuseRuntime {
    */
   #explainChoice(account, picked) {
     const quota = account.quota ?? {};
-    const reset = typeof quota.reset === "string" && quota.reset !== "" ? quota.reset : undefined;
+    const reset = formatQuotaReset(quota);
     const used = typeof quota.usedPct === "number" ? `${quota.usedPct}%` : undefined;
     const facts = [];
     if (reset !== undefined) facts.push(`${reset} 重置`);
@@ -942,16 +830,17 @@ class MuseRuntime {
      * A refresh run says so, because its numbers are the ones just measured and
      * the user should know the account had been unmeasured for a while.
      */
+    const accountName = safeAccountLabel(account.label);
     if (isReadingStale(account.quota)) {
-      return `${account.label} 的额度读数早于上次重置，本次优先刷新它（原读数：${detail}）`;
+      return `${accountName} 的额度读数早于上次重置，本次优先刷新它（原读数：${detail}）`;
     }
     if (picked !== undefined && picked.id !== account.id) {
-      return `${account.label}（${detail}）的周额度更早过期，本次优先使用它而不是 ${picked.label}`;
+      return `${accountName}（${detail}）的周额度更早过期，本次优先使用它而不是 ${safeAccountLabel(picked.label)}`;
     }
     if (reset === undefined) {
-      return `${account.label}：其它账号的重置日无法比较，本次使用它（${detail}）`;
+      return `${accountName}：其它账号的重置日无法比较，本次使用它（${detail}）`;
     }
-    return `${account.label}（${detail}）的周额度最早过期，本次使用它`;
+    return `${accountName}（${detail}）的周额度最早过期，本次使用它`;
   }
 
   /* ---------------- accounts ---------------- */
@@ -968,21 +857,82 @@ class MuseRuntime {
     if (wanted === "") return undefined;
 
     const accounts = this.#accounts.list();
+    const directIdentityKey = canonicalIdentityKeyForInput(wanted);
+    const requestedPhone = normalizePhoneIdentifier(wanted);
     let match = accounts.find(account => account.id === wanted);
+
     if (!match) {
-      let matches = accounts.filter(account => account.label === wanted);
-      if (!matches.length) matches = accounts.filter(account => account.label.toLowerCase() === wanted.toLowerCase());
-      if (matches.length > 1) throw new MuseFailure(
-        `多个 Muse 账号使用标签「${wanted}」，请用账号 ID 指定：${matches.map(row => row.id).join("、")}。`,
-        { code: "AMBIGUOUS_ACCOUNT", kind: FAILURE.INVALID },
-      );
-      [match] = matches;
+      const lower = wanted.toLowerCase();
+      let labelMatches;
+      if (requestedPhone) {
+        labelMatches = accounts.filter(account =>
+          account.label.toLowerCase() === lower ||
+          normalizePhoneIdentifier(account.label) === requestedPhone,
+        );
+      } else if (directIdentityKey) {
+        labelMatches = accounts.filter(account => account.label.toLowerCase() === lower);
+      } else {
+        labelMatches = accounts.filter(account => account.label === wanted);
+        if (!labelMatches.length) {
+          labelMatches = accounts.filter(account => account.label.toLowerCase() === lower);
+        }
+      }
+
+      const identityMatches = directIdentityKey
+        ? accounts.filter(account => identityKey(account.identity) === directIdentityKey)
+        : accounts.filter(account =>
+            account.identity?.email?.toLowerCase() === lower ||
+            account.identity?.handle?.toLowerCase() === lower,
+          );
+      const confirmedMatches = identityMatches.filter(account => isIdentityConfirmed(account));
+      const unconfirmedMatches = identityMatches.filter(account => !isIdentityConfirmed(account));
+      const matchedIds = [...new Set([...labelMatches, ...identityMatches].map(row => row.id))];
+
+      if (matchedIds.length > 1) {
+        throw new MuseFailure(
+          `多个 Muse 账号槽位与「${redactAccountLabel(wanted)}」存在匹配或标签冲突，请用账号 ID 指定：${matchedIds.join("、")}。`,
+          { code: "AMBIGUOUS_ACCOUNT", kind: FAILURE.INVALID },
+        );
+      }
+
+      if (matchedIds.length === 1) {
+        const only = accounts.find(account => account.id === matchedIds[0]);
+        if (directIdentityKey || identityMatches.length > 0) {
+          if (confirmedMatches.length === 1) {
+            match = only;
+          } else if (unconfirmedMatches.length === 1) {
+            if (only.status !== ACCOUNT_STATUS.READY) {
+              match = only;
+            } else {
+              throw new MuseFailure(
+                `账号槽位「${safeAccountLabel(only.label)}」（${only.id}）上次观察到的真实账号未经重新确认，不能按账号标识直接选号。` +
+                  `请在设置页点击「重新读取账号」核实后再试，或使用账号 ID「${only.id}」指定。`,
+                { code: "IDENTITY_UNCONFIRMED", kind: FAILURE.INVALID },
+              );
+            }
+          } else {
+            const existingKey = isIdentityConfirmed(only) ? identityKey(only.identity) : undefined;
+            if (existingKey && directIdentityKey && existingKey !== directIdentityKey) {
+              throw new MuseFailure(
+                `账号槽位「${safeAccountLabel(only.label)}」（${only.id}）仅标签与所填账号标识相同，但该槽位实际登录的真实账号不一致，已停止。请改用账号 ID「${only.id}」指定或在设置页核对账号。`,
+                { code: "IDENTITY_MISMATCH", kind: FAILURE.INVALID },
+              );
+            }
+            throw new MuseFailure(
+              `账号槽位「${safeAccountLabel(only.label)}」（${only.id}）仅标签与所填账号标识相同，但尚未确认对应的真实登录身份，已停止。请先在设置页核实真实账号，或改用账号 ID「${only.id}」指定。`,
+              { code: "IDENTITY_UNCONFIRMED", kind: FAILURE.INVALID },
+            );
+          }
+        } else {
+          match = only;
+        }
+      }
     }
 
     if (match === undefined) {
-      const known = accounts.map((account) => `${account.label}（${account.id}）`).join("、") || "（没有账号）";
+      const known = accounts.map((account) => account.id).join("、") || "（没有账号）";
       throw new MuseFailure(
-        `没有找到账号「${wanted}」。当前可用的是：${known}。`,
+        `没有找到账号「${redactAccountLabel(wanted)}」。当前可用账号 ID：${known}。`,
         { code: "UNKNOWN_ACCOUNT", kind: FAILURE.INVALID },
       );
     }
@@ -990,13 +940,58 @@ class MuseRuntime {
     const verdict = eligibility(match);
     if (verdict.usable !== true) {
       throw new MuseFailure(
-        `账号「${match.label}」当前不可用：${verdict.label}。` +
+        `账号「${safeAccountLabel(match.label)}」当前不可用：${verdict.label}。` +
           `要换号请省略 account 参数按额度顺序自动选，或先在设置页处理这个账号。`,
         { code: "ACCOUNT_UNAVAILABLE", kind: FAILURE.INVALID },
       );
     }
 
     return match;
+  }
+
+  /**
+   * When the caller named a real email, phone number, or handle (including
+   * when a slot's custom label happens to equal that identifier), return its
+   * canonical identity key so execution must verify the live browser session
+   * before sending or attributing quota.
+   */
+  #requestedIdentityKey(requested, matchedAccount) {
+    const wanted = typeof requested === "string" ? requested.trim() : "";
+    if (wanted === "" || !matchedAccount) return undefined;
+    const directKey = canonicalIdentityKeyForInput(wanted);
+    if (directKey) return directKey;
+    if (wanted === matchedAccount.id) return undefined;
+    const lower = wanted.toLowerCase();
+    if (
+      matchedAccount.identity?.email?.toLowerCase() === lower ||
+      matchedAccount.identity?.handle?.toLowerCase() === lower
+    ) {
+      return identityKey(matchedAccount.identity);
+    }
+    if (lower === String(matchedAccount.label ?? "").toLowerCase()) return undefined;
+    return identityKey(matchedAccount.identity);
+  }
+
+  #taskIdentityFields(account) {
+    if (!isIdentityConfirmed(account)) {
+      return { accountIdentityKey: undefined, accountIdentityMasked: undefined };
+    }
+    return {
+      accountIdentityKey: identityFingerprint(account.identity),
+      accountIdentityMasked: maskIdentity(account.identity) || undefined,
+    };
+  }
+
+  #unconfirmIdentityPatch(accountId) {
+    const current = this.#accounts.get(accountId);
+    if (!current?.identity) return {};
+    return {
+      identity: {
+        ...current.identity,
+        confirmed: false,
+        confirmedAt: undefined,
+      },
+    };
   }
 
   preferredAccount() {
@@ -1008,6 +1003,34 @@ class MuseRuntime {
       );
     }
     return selected;
+  }
+
+  #identityPatch(accountId, incoming, { confirmed = true, resetQuotaOnSwitch = true } = {}) {
+    if (incoming === undefined) return {};
+    const current = this.#accounts.get(accountId);
+    const prevKey = identityKey(current?.identity);
+    const merged = mergeIdentity(current?.identity, { ...incoming, confirmed });
+    if (merged === undefined) return {};
+    const nextKey = identityKey(merged);
+    const switched = Boolean(prevKey && nextKey && prevKey !== nextKey);
+    if (switched) {
+      this.#quotaCache.delete(accountId);
+      this.#rateLimitRetries.delete(accountId);
+      const prevMasked = maskIdentity(current?.identity) || "未知";
+      const nextMasked = maskIdentity(merged) || "未知";
+      this.#log(`账号槽位 ${current?.label ?? accountId} 已切换真实账号（${prevMasked} → ${nextMasked}），已清除旧额度与冷却缓存`);
+      return {
+        identity: merged,
+        ...(resetQuotaOnSwitch ? { quota: undefined } : {}),
+        cooldown: undefined,
+        probe: undefined,
+      };
+    }
+    if (prevKey !== nextKey || !isIdentityConfirmed(current)) {
+      const masked = maskIdentity(merged);
+      if (masked) this.#log(`已确认 ${current?.label ?? accountId} 的真实账号（${masked}）`);
+    }
+    return { identity: merged };
   }
 
   /**
@@ -1043,13 +1066,26 @@ class MuseRuntime {
        * The session check only needs an authenticated Muse page; the main chat is that page.
        */
       { visible, url: MAIN_CHAT_URL, timeoutMs: Math.max(budget, 30_000) },
-      async (rawPage) => {
+      async (rawPage, connection) => {
         const page = new MusePage(rawPage, this.#log);
         const ready = await page.waitReady({ timeoutMs: budget });
         if (ready === "signed-out") return { verdict: "signed-out", ready };
         if (ready !== "ready") return { verdict: "unknown", ready };
         const session = await page.checkSession();
-        return { verdict: session.verdict, ready, session };
+        if (session.verdict === "signed-in" && !session.identity && !isIdentityConfirmed(this.#accounts.get(accountId))) {
+          const metaIdentity = await readMetaAccountIdentity(connection, { timeoutMs: Math.min(budget, 12_000) }).catch(() => undefined);
+          if (metaIdentity) session.identity = metaIdentity;
+        }
+        let profileGate;
+        if (session.verdict === "signed-in") {
+          profileGate = await this.#resolveProfileGate(page, accountId, {
+            connection,
+            expectedIdentityKey: identityKey(session.identity),
+            phase: "pre-send",
+            deadline: Date.now() + Math.min(budget, 12_000),
+          });
+        }
+        return { verdict: session.verdict, ready, session, profileGate };
       },
     );
 
@@ -1067,12 +1103,27 @@ class MuseRuntime {
        * `#clearCooldownIfQuotaRecovered`, which reads the usage panel and removes
        * the cooldown only when the panel says usage is no longer exhausted.
        */
+      const current = this.#accounts.get(accountId);
       const patch = {
         status: ACCOUNT_STATUS.READY,
-        statusReason: undefined,
+        statusReason: outcome.profileGate?.blocked ? PROFILE_GATE_PRE_SEND_MESSAGE : undefined,
         verifiedAt: Date.now(),
+        ...(!outcome.profileGate?.blocked && outcome.session?.identity
+          ? this.#identityPatch(accountId, outcome.session.identity, { confirmed: true })
+          : !isIdentityConfirmed(current)
+            ? this.#unconfirmIdentityPatch(accountId)
+            : {}),
       };
       this.#accounts.update(accountId, patch);
+      if (outcome.profileGate?.blocked) {
+        return {
+          ok: false,
+          verdict: "profile-gate",
+          profileGate: true,
+          reason: PROFILE_GATE_PRE_SEND_MESSAGE,
+          launched: !wasRunning,
+        };
+      }
       await this.#firstLoginRule(accountId);
       return { ok: true, verdict: "signed-in", launched: !wasRunning };
     }
@@ -1080,6 +1131,7 @@ class MuseRuntime {
       this.#accounts.update(accountId, {
         status: ACCOUNT_STATUS.NEEDS_LOGIN,
         statusReason: "会话检查返回未登录",
+        ...this.#unconfirmIdentityPatch(accountId),
       });
       return { ok: false, verdict: "signed-out", launched: !wasRunning };
     }
@@ -1110,67 +1162,83 @@ class MuseRuntime {
    * window appears. When no browser is up it reports `no-window`, the pill keeps
    * the last known number, and the next real generation refreshes it.
    */
-  async readQuota(accountId, { force = false, allowLaunch = true } = {}) {
+  async readQuota(accountId, { force = false, allowLaunch = true, verifyIdentity = false } = {}) {
     const config = this.settings();
     const cacheMs = 60_000;
+    const inFlightMap = verifyIdentity ? this.#quotaVerifiedInFlight : this.#quotaInFlight;
 
-    // 1. Join an in-flight read first: it is the freshest answer available, and a
-    //    caller asking while one runs must not start a second panel visit.
-    const inFlight = this.#quotaInFlight.get(accountId);
+    // 1. Join an in-flight read of compatible guarantee first:
+    //    - A verified read (`verifyIdentity: true`) ONLY joins another verified
+    //      read, never an ordinary background read that skipped identity checks.
+    //    - Both enqueue independently into `runExclusive` without awaiting each
+    //      other inside the queue, preventing any queue deadlock.
+    const inFlight = inFlightMap.get(accountId);
     if (inFlight !== undefined) return inFlight;
 
-    // 2. Then the cache, which only a non-forced read consults.
+    // 2. Offline check before the live-cache shortcut: when no browser is
+    //    running and cold launch is forbidden, never present a cached reading
+    //    as a live-verified result — always mark it offline & stale.
     const cached = this.#quotaCache.get(accountId);
-    if (!force && cached !== undefined && Date.now() - cached.at < cacheMs) {
-      return { ...cached.quota, cached: true, at: cached.at };
-    }
-
     if (!allowLaunch && !this.#browser.isRunning(accountId)) {
-      return {
+      const fallback = cached?.quota ?? this.#accounts.get(accountId)?.quota;
+      const hasFallback = fallback?.usedPct !== undefined;
+      const fallbackAt =
+        typeof fallback?.at === "number" && Number.isFinite(fallback.at) && fallback.at > 0
+          ? fallback.at
+          : cached?.quota?.ok === true
+            ? cached.at
+            : undefined;
+      return pickPublicQuota({
         ok: false,
         status: "no-window",
-        usedPct: cached?.quota.usedPct,
-        plan: cached?.quota.plan,
-        reset: cached?.quota.reset,
-        at: cached?.at,
-        stale: cached?.quota.usedPct !== undefined,
+        cached: hasFallback,
+        usedPct: fallback?.usedPct,
+        plan: fallback?.plan,
+        reset: fallback?.reset,
+        resetAt: validResetAt(fallback?.resetAt),
+        extraUsedPct: fallback?.extraUsedPct,
+        extraLeft: fallback?.extraLeft,
+        extraExpires: fallback?.extraExpires,
+        at: fallbackAt,
+        stale: hasFallback,
         error: "浏览器未运行；额度会在下一次生成后更新",
-      };
+      });
     }
 
-    /**
-     * Register the promise synchronously, before any await **and before the
-     * queue**, then do the queued work inside it.
-     *
-     * The deadlock this avoids: both callers arrive in one tick, both want a
-     * forced read, and each is dispatched through `runExclusive`. If the merge is
-     * decided *inside* the queued operation, the second call queues behind the
-     * first while also awaiting the promise the first is producing — it waits on
-     * the queue, the queue waits on it, and neither ever settles. Registering the
-     * shared promise first means the second caller joins it and never enters the
-     * queue at all.
-     */
+    // 3. Then the live-browser cache, which only a non-forced, non-verified read consults.
+    if (!force && !verifyIdentity && cached !== undefined && Date.now() - cached.at < cacheMs) {
+      const readingAt =
+        typeof cached.quota.at === "number" && Number.isFinite(cached.quota.at) && cached.quota.at > 0
+          ? cached.quota.at
+          : cached.quota.ok === true
+            ? cached.at
+            : undefined;
+      return { ...pickPublicQuota(cached.quota), cached: true, ...(readingAt !== undefined ? { at: readingAt } : {}) };
+    }
+
     let settle;
     let fail;
     const operation = new Promise((resolve, reject) => {
       settle = resolve;
       fail = reject;
     });
-    this.#quotaInFlight.set(accountId, operation);
+    inFlightMap.set(accountId, operation);
 
     void (async () => {
       try {
         settle(
           await this.runExclusive(
             `读取额度 ${accountId}`,
-            () => this.#readQuotaNow(accountId, { config, allowLaunch }),
+            () => this.#readQuotaNow(accountId, { config, allowLaunch, verifyIdentity }),
             { accountId },
           ),
         );
       } catch (error) {
         fail(error);
       } finally {
-        this.#quotaInFlight.delete(accountId);
+        if (inFlightMap.get(accountId) === operation) {
+          inFlightMap.delete(accountId);
+        }
       }
     })();
 
@@ -1178,7 +1246,7 @@ class MuseRuntime {
   }
 
   /** The panel read itself, so the caller can register its promise first. */
-  async #readQuotaNow(accountId, { config, allowLaunch }) {
+  async #readQuotaNow(accountId, { config, allowLaunch, verifyIdentity = false }) {
     try {
       const parsed = await this.#browser.withPage(
         accountId,
@@ -1191,7 +1259,7 @@ class MuseRuntime {
           url: THREAD_URL,
           timeoutMs: 60_000,
         },
-        async (rawPage) => {
+        async (rawPage, connection) => {
           const page = new MusePage(rawPage, this.#log);
           const ready = await page.waitReady({ timeoutMs: 40_000, reloadIfStuck: true });
           if (ready !== "ready") {
@@ -1208,39 +1276,93 @@ class MuseRuntime {
               },
             );
           }
-          return page.readQuota({ timeoutMs: config.quotaTimeoutSeconds * 1000 });
+          const gate = await this.#resolveProfileGate(page, accountId, {
+            connection,
+            phase: "pre-send",
+            deadline: Date.now() + 12_000,
+          });
+          if (gate.blocked) {
+            throw new MuseFailure(PROFILE_GATE_PRE_SEND_MESSAGE, {
+              code: "PROFILE_NAME_REQUIRED",
+              kind: FAILURE.SHARED,
+              stage: "quota",
+            });
+          }
+          const result = await page.readQuota({ timeoutMs: config.quotaTimeoutSeconds * 1000 });
+          if (!result.identity && (verifyIdentity || !isIdentityConfirmed(this.#accounts.get(accountId)))) {
+            const metaIdentity = await readMetaAccountIdentity(connection, { timeoutMs: 12_000 }).catch(() => undefined);
+            if (metaIdentity) result.identity = metaIdentity;
+          }
+          return result;
         },
       );
+      const current = this.#accounts.get(accountId);
+      const hasStoredIdentity = current?.identity !== undefined;
+      const unconfirmedStoredIdentity = hasStoredIdentity && !isIdentityConfirmed(current);
+
+      // Evidence-based attribution guard:
+      // 1) A read that required live identity verification failed to confirm
+      //    identity -> never persist the fresh quota, never update measured
+      //    cost, never lift cooldown, and revoke confirmation on the slot.
+      if (verifyIdentity && !parsed.identity) {
+        this.#accounts.update(accountId, this.#unconfirmIdentityPatch(accountId));
+        return attachQuotaVerification(
+          pickPublicQuota({
+            ok: false,
+            code: "IDENTITY_UNCONFIRMED",
+            error: `无法确认账号槽位「${safeAccountLabel(current?.label ?? accountId)}」（${accountId}）当前的真实登录身份，已停止归属本次额度读数。`,
+          }),
+          { identityVerified: false },
+        );
+      }
+      // 2) An ordinary/background read that got no identity proof while the
+      //    slot already holds an unconfirmed identity or has a verified read
+      //    queued behind it -> do not overwrite the slot's stored quota.
+      if (!verifyIdentity && !parsed.identity && (unconfirmedStoredIdentity || this.#quotaVerifiedInFlight.has(accountId))) {
+        return attachQuotaVerification(
+          pickPublicQuota({
+            ok: false,
+            code: "IDENTITY_UNCONFIRMED",
+            error: "当前槽位真实身份尚未确认，已跳过归属本次后台额度读数。",
+          }),
+          { identityVerified: false },
+        );
+      }
+
       const at = Date.now();
-      const quota = {
+      // Never inherit a previous cycle's `resetAt` into a fresh reading.
+      const resetAt = validResetAt(parsed.resetAt);
+      const quota = pickPublicQuota({
         ok: true,
         usedPct: parsed.usedPct,
-        /**
-         * What `usedPct` measures: the **free weekly allowance**.
-         *
-         * Muse shows two separate budgets — the weekly allowance and an extra one
-         * that never expires — and the percentage the composer readout shows is
-         * the weekly figure alone, never the two combined. `scope` says so in the
-         * value so no consumer has to remember it, and the extra budget travels
-         * beside it rather than being folded in.
-         */
         scope: parsed.scope ?? "weekly",
         plan: parsed.plan,
         reset: parsed.reset,
+        resetAt,
         extraUsedPct: parsed.extraUsedPct,
         extraLeft: parsed.extraLeft,
         extraExpires: parsed.extraExpires,
-        raw: parsed.raw,
         at,
-      };
-      const previous = this.#quotaCache.get(accountId);
+      });
+      const verification = parsed.identity
+        ? { identityVerified: true, verifiedIdentityKey: identityKey(parsed.identity) }
+        : { identityVerified: false };
+      const beforeIdentityKey = identityKey(current?.identity);
+      const idPatch = parsed.identity
+        ? this.#identityPatch(accountId, parsed.identity, { confirmed: true, resetQuotaOnSwitch: false })
+        : {};
+      const afterIdentityKey = identityKey(idPatch.identity ?? current?.identity);
+      const switched = Boolean(beforeIdentityKey && afterIdentityKey && beforeIdentityKey !== afterIdentityKey);
+      const previous = switched ? undefined : this.#quotaCache.get(accountId);
       this.#quotaCache.set(accountId, { quota, at });
       this.#accounts.update(accountId, {
+        ...idPatch,
         quota: {
           usedPct: parsed.usedPct,
           scope: quota.scope,
           plan: parsed.plan,
           reset: parsed.reset,
+          resetAt,
           extraUsedPct: parsed.extraUsedPct,
           extraLeft: parsed.extraLeft,
           extraExpires: parsed.extraExpires,
@@ -1250,29 +1372,44 @@ class MuseRuntime {
         },
       });
       this.#recordMeasuredCost(previous, quota);
-      return quota;
+      return attachQuotaVerification({ ...quota }, verification);
     } catch (error) {
       const failure = asFailure(error, { stage: "quota" });
       const previous = this.#quotaCache.get(accountId)?.quota ?? this.#accounts.get(accountId)?.quota;
-      const at = Date.now();
-      const quota = {
+      const now = Date.now();
+      const previousResetAt = validResetAt(previous?.resetAt);
+      const hasPreviousReading = previous?.usedPct !== undefined;
+      // Preserve the timestamp of the last successful reading: a failed refresh
+      // must never overwrite `quota.at` with `now`, or an expired bare-date
+      // reading would look freshly measured in the current year.
+      const readingAt =
+        hasPreviousReading && typeof previous?.at === "number" && Number.isFinite(previous.at) && previous.at > 0
+          ? previous.at
+          : undefined;
+      const quota = pickPublicQuota({
         ok: false,
         error: failure.message,
         usedPct: previous?.usedPct,
         plan: previous?.plan,
         reset: previous?.reset,
+        resetAt: previousResetAt,
+        extraUsedPct: previous?.extraUsedPct,
         extraLeft: previous?.extraLeft,
-        at,
-        stale: previous?.usedPct !== undefined,
-      };
-      this.#quotaCache.set(accountId, { quota, at });
+        extraExpires: previous?.extraExpires,
+        at: readingAt,
+        stale: hasPreviousReading,
+      });
+      this.#quotaCache.set(accountId, { quota, at: now });
       this.#accounts.update(accountId, {
         quota: {
           usedPct: quota.usedPct,
           plan: quota.plan,
           reset: quota.reset,
+          resetAt: previousResetAt,
+          extraUsedPct: quota.extraUsedPct,
           extraLeft: quota.extraLeft,
-          at,
+          extraExpires: quota.extraExpires,
+          at: readingAt,
           stale: quota.stale,
           error: failure.message,
         },
@@ -1281,6 +1418,7 @@ class MuseRuntime {
         this.#accounts.update(accountId, {
           status: ACCOUNT_STATUS.NEEDS_LOGIN,
           statusReason: "读取额度时页面显示登录入口",
+          ...this.#unconfirmIdentityPatch(accountId),
         });
       }
       if (isPageStuck(failure)) {
@@ -1309,13 +1447,14 @@ class MuseRuntime {
    * a generation (A20). While busy there is no page action at all — only the
    * cached figure for that account, marked stale.
    */
-  async quotaView({ accountId, force = false, allowLaunch = false } = {}) {
+  async quotaView({ accountId, force = false, allowLaunch = false, expectedAccount } = {}) {
     const accounts = this.#accounts.list();
     const busy = this.busy;
     const activeAccountId = busy?.accountId;
     const preferred =
       accountId ?? activeAccountId ?? this.#accounts.selectedId ?? this.#accounts.selected()?.id;
     const account = preferred === undefined ? undefined : this.#accounts.get(preferred);
+    const expectedIdentityKey = this.#requestedIdentityKey(expectedAccount, account);
     const total = accounts.length;
     const base = {
       show: this.settings().showQuotaInComposer !== false,
@@ -1328,17 +1467,28 @@ class MuseRuntime {
     if (account === undefined) {
       return { ...base, ok: false, status: "no-account", text: "待刷新", reason: "还没有 Muse 账号" };
     }
-    if (busy !== undefined) {
+    const quotaReadBusy =
+      this.#quotaInFlight.has(account.id) || this.#quotaVerifiedInFlight.has(account.id);
+    if (busy !== undefined && !(expectedIdentityKey && quotaReadBusy)) {
       const cached = this.#quotaCache.get(account.id);
       if (cached !== undefined) {
+        const cachedResetAt = validResetAt(cached.quota.resetAt);
+        const cachedReadingAt =
+          typeof cached.quota.at === "number" && Number.isFinite(cached.quota.at) && cached.quota.at > 0
+            ? cached.quota.at
+            : cached.quota.ok === true
+              ? cached.at
+              : undefined;
         return {
           ...base,
           ok: true,
+          cached: true,
           status: cached.quota.ok ? "cached" : "cached-error",
           usedPct: cached.quota.usedPct,
-          plan: cached.quota.plan,
+          plan: normalizePlanLabel(cached.quota.plan),
           reset: cached.quota.reset,
-          at: cached.at,
+          ...(cachedResetAt !== undefined ? { resetAt: cachedResetAt } : {}),
+          ...(cachedReadingAt !== undefined ? { at: cachedReadingAt } : {}),
           stale: true,
           reason: "页面正被生成任务占用，显示上次读取结果",
         };
@@ -1354,10 +1504,31 @@ class MuseRuntime {
         reason: account.status === ACCOUNT_STATUS.NEW ? "账号尚未登录" : "账号需要重新登录",
       };
     }
-    const quota = await this.readQuota(account.id, { force, allowLaunch });
+    const requireLiveIdentity = Boolean(expectedIdentityKey && this.#browser.isRunning(account.id));
+    const quota = await this.readQuota(account.id, {
+      force,
+      allowLaunch,
+      verifyIdentity: requireLiveIdentity,
+    });
+    if (requireLiveIdentity) {
+      const verification = readQuotaVerification(quota);
+      if (quota.code === "IDENTITY_UNCONFIRMED" || verification?.identityVerified !== true) {
+        throw new MuseFailure(
+          `无法确认账号槽位「${safeAccountLabel(account.label)}」（${account.id}）当前的真实登录身份，已停止返回额度。请在设置页重新核实账号后再试。`,
+          { code: "IDENTITY_UNCONFIRMED", kind: FAILURE.INVALID, stage: "quota" },
+        );
+      }
+      if (verification?.verifiedIdentityKey !== expectedIdentityKey) {
+        throw new MuseFailure(
+          `账号槽位「${safeAccountLabel(account.label)}」（${account.id}）当前登录的 Muse 账号已发生变化，与本次指定的账号不一致，已停止返回额度。请在设置页核对账号后再试。`,
+          { code: "IDENTITY_MISMATCH", kind: FAILURE.INVALID, stage: "quota" },
+        );
+      }
+    }
     return {
       ...base,
-      ...quota,
+      ...pickPublicQuota(quota),
+      offline: quota.status === "no-window",
       status: quota.ok ? (quota.stale ? "stale" : "ok") : quota.status === "no-window" ? "pending" : "error",
     };
   }
@@ -1527,7 +1698,7 @@ class MuseRuntime {
    * whole attempt; the journal is written before the send, and every exit that
    * left a request possibly in flight records `unknown` and forbids a retry.
    */
-  async runMediaTask({ kind, prompt, references, continueFromTaskId, sessionId, account, expectedCount, roundIndex, requestKey }) {
+  async runMediaTask({ kind, prompt, references, continueFromTaskId, sessionId, account, expectedCount, roundIndex, requestKey, durableKey, constrainedRevision, parentRoundConstraint }) {
     const config = this.settings();
     if (typeof prompt !== "string" || prompt.trim() === "") {
       throw new MuseFailure("prompt 必填，且必须是非空字符串。", {
@@ -1576,14 +1747,49 @@ class MuseRuntime {
     let chosen;
     const requested = this.accountForRequest(account);
     const selected = this.#threads.selected(sessionId);
+    const trimmedContinueFrom = typeof continueFromTaskId === "string" ? continueFromTaskId.trim() : continueFromTaskId;
+    if (constrainedRevision) {
+      const requestedParent = trimmedContinueFrom ? this.#tasks.get(trimmedContinueFrom) : undefined;
+      if (requestedParent?.state !== TASK_STATE.DELIVERED || !requestedParent.prompt ||
+          !museThreadUrl(requestedParent.threadUrl) || !requestedParent.turn) {
+        throw new MuseFailure("找不到可续改的作品记录。旧版生成的作品可在原 Muse 对话里修改，图片也可作为参考图重新上传。", {
+          code: "REVISION_UNAVAILABLE", kind: FAILURE.INVALID,
+        });
+      }
+      if (selected && (selected.threadUrl !== requestedParent.threadUrl || selected.accountId !== requestedParent.accountId)) {
+        throw new MuseFailure("当前输入框固定了其他 Muse 对话，与受限指令要续改的作品不一致；请取消固定对话或另发一条用户消息。", {
+          code: "INVALID_ARGS", kind: FAILURE.INVALID,
+        });
+      }
+      if (requestedParent.kind !== "image") {
+        throw new MuseFailure("受限生图指令中的续改只能基于已交付的图片任务；如需处理其他作品，请另发一条用户消息。", {
+          code: "INVALID_ARGS", kind: FAILURE.INVALID,
+        });
+      }
+      if (constrainedRevision === "follow-up") {
+        const parentRound = requestedParent.roundIndex;
+        const expectedParentKey =
+          parentRoundConstraint?.userId &&
+          Number.isSafeInteger(parentRound) &&
+          parentRound >= 1 &&
+          parentRound <= parentRoundConstraint.maxRound
+            ? roundRequestKey(parentRoundConstraint.userId, parentRound)
+            : undefined;
+        if (!expectedParentKey || requestedParent.requestKey !== expectedParentKey) {
+          throw new MuseFailure("受限生成指令中的续改只能基于本条消息已交付的原图任务；如需续改其他历史作品，请另发一条用户消息。", {
+            code: "INVALID_ARGS", kind: FAILURE.INVALID,
+          });
+        }
+      }
+    }
     if (selected) {
       parent = { ...selected, selected: true };
       chosen = this.#accounts.get(selected.accountId);
       if (!chosen) throw new MuseFailure("所选 Muse 对话的账号已移除，请在输入框旁重新选择对话。", {
         code: "REVISION_UNAVAILABLE", kind: FAILURE.INVALID,
       });
-    } else if (continueFromTaskId !== undefined) {
-      parent = this.#tasks.get(continueFromTaskId);
+    } else if (trimmedContinueFrom !== undefined) {
+      parent = this.#tasks.get(trimmedContinueFrom);
       if (parent?.state !== TASK_STATE.DELIVERED || !parent.prompt ||
           !museThreadUrl(parent.threadUrl) || !parent.turn) {
         throw new MuseFailure("找不到可续改的作品记录。旧版生成的作品可在原 Muse 对话里修改，图片也可作为参考图重新上传。", {
@@ -1604,14 +1810,15 @@ class MuseRuntime {
     }
     if (parent && requested && requested.id !== chosen.id) {
       throw new MuseFailure(
-        `这条 Muse 对话属于「${chosen.label}」（${chosen.id}），你指定了「${requested.label}」（${requested.id}）。请用原账号续改，或另开新作品。`,
+        `这条 Muse 对话属于「${safeAccountLabel(chosen.label)}」（${chosen.id}），你指定了「${safeAccountLabel(requested.label)}」（${requested.id}）。请用原账号续改，或另开新作品。`,
         { code: "REVISION_ACCOUNT_MISMATCH", kind: FAILURE.INVALID },
       );
     }
 
+    const expectedIdentityKey = this.#requestedIdentityKey(account, requested);
     const id = TaskStore.newId();
     const refDir = join(this.mediaDir(), `refs-${id}`);
-    const request = { id, expectedCount, roundIndex, requestKey };
+    const request = { id, expectedCount, roundIndex, requestKey, durableKey };
     this.#imageRequests.reserve(request, this.#tasks);
     const ready = this.materializeReferences(references, refDir).then(inputs => ({
       inputs,
@@ -1620,6 +1827,7 @@ class MuseRuntime {
         kind,
         accountId: chosen.id,
         accountLabel: chosen.label,
+        ...this.#taskIdentityFields(chosen),
         parentTaskId: parent?.id,
         prompt,
         references: (references ?? [])
@@ -1643,6 +1851,7 @@ class MuseRuntime {
             preferred: chosen,
             task,
             parent,
+            expectedIdentityKey,
             config: parent || requested ? { ...config, maxAccountsPerTask: 1 } : config,
           });
         } catch (error) {
@@ -1689,7 +1898,7 @@ class MuseRuntime {
    * unreadable page) ends the attempt on that account and never spends somebody
    * else's quota on the same prompt.
    */
-  async #runAccountLoop({ kind, prompt, inputs, preferred, task, config, parent }) {
+  async #runAccountLoop({ kind, prompt, inputs, preferred, task, config, parent, expectedIdentityKey }) {
     const attempted = [preferred.id];
     let account = preferred;
     let lastFailure;
@@ -1727,6 +1936,7 @@ class MuseRuntime {
               state: TASK_STATE.QUEUED,
               accountId: account.id,
               accountLabel: account.label,
+              ...this.#taskIdentityFields(account),
               attempted,
             });
             continue;
@@ -1740,6 +1950,7 @@ class MuseRuntime {
         state: TASK_STATE.RUNNING,
         accountId: account.id,
         accountLabel: account.label,
+        ...this.#taskIdentityFields(account),
         attempted,
       });
       this.#retargetQueue(task.id, account);
@@ -1767,7 +1978,7 @@ class MuseRuntime {
           });
           if (!verified.ok) {
             if (verified.verdict === "signed-out") {
-              lastFailure = new MuseFailure(`账号 ${account.label} 需要重新登录。`, {
+              lastFailure = new MuseFailure(`账号 ${safeAccountLabel(account.label)} 需要重新登录。`, {
                 code: "SIGNED_OUT",
                 kind: FAILURE.SIGNED_OUT,
                 stage: "select",
@@ -1781,6 +1992,7 @@ class MuseRuntime {
                   attempted,
                   accountId: account.id,
                   accountLabel: account.label,
+                  ...this.#taskIdentityFields(account),
                 });
                 continue;
               }
@@ -1790,7 +2002,7 @@ class MuseRuntime {
             // A re-check that could not confirm the session proves nothing about
             // this account, so it neither cools it nor moves the task elsewhere.
             lastFailure = new MuseFailure(
-              `账号 ${account.label} 的会话无法确认（${verified.verdict}）。`,
+              `账号 ${safeAccountLabel(account.label)} 的会话无法确认（${verified.verdict}）。`,
               { code: "SESSION_UNKNOWN", kind: FAILURE.SHARED, stage: "select" },
             );
             this.#tasks.update(task.id, { state: TASK_STATE.FAILED, note: lastFailure.message });
@@ -1820,6 +2032,7 @@ class MuseRuntime {
           task,
           config,
           parent,
+          expectedIdentityKey,
         });
         try {
           this.#accounts.update(account.id, { lastUsedAt: Date.now(), status: ACCOUNT_STATUS.READY });
@@ -1838,7 +2051,7 @@ class MuseRuntime {
         return {
           ...result,
           taskId: task.id,
-          account: { id: account.id, label: account.label },
+          account: { id: account.id, label: safeAccountLabel(account.label) },
           accountReason: parent ? "沿用原作品的 Muse 账号和对话。" : this.#explainChoice(account, preferred),
         };
       } catch (error) {
@@ -1910,6 +2123,7 @@ class MuseRuntime {
           this.#accounts.update(account.id, {
             status: ACCOUNT_STATUS.NEEDS_LOGIN,
             statusReason: failure.message,
+            ...this.#unconfirmIdentityPatch(account.id),
           });
           if (maySwitchAccount(failure, attempted, config.maxAccountsPerTask)) {
             const next = this.#nextAccount(attempted, config.maxAccountsPerTask);
@@ -1921,6 +2135,7 @@ class MuseRuntime {
                 attempted,
                 accountId: account.id,
                 accountLabel: account.label,
+                ...this.#taskIdentityFields(account),
               });
               continue;
             }
@@ -1949,21 +2164,23 @@ class MuseRuntime {
   }
 
   /** One account's whole attempt, from page open to media bytes. */
-  async #attemptOnAccount({ kind, prompt, inputs: { files, sources }, account, task, config, parent }) {
+  async #attemptOnAccount({ kind, prompt, inputs: { files, sources }, account, task, config, parent, expectedIdentityKey }) {
+    // Hold the binding from before any session refresh throughout this attempt.
+    const expectedFingerprint = parent?.accountIdentityKey ?? this.#taskIdentityFields(account).accountIdentityKey;
     const revision = parent ? { threadUrl: museThreadUrl(parent.threadUrl), turn: parent.turn } : undefined;
     if (revision && parent.messageId && !parent.selected) revision.messageId = parent.messageId;
 
     return this.#browser.withPage(
       account.id,
       { visible: !config.headlessAfterLogin, url: revision?.threadUrl ?? THREAD_URL, timeoutMs: 60_000 },
-      async (rawPage) => {
+      async (rawPage, connection) => {
         const page = new MusePage(rawPage, this.#log);
         // Pre-send: this wait may reload a persistently composer-less page
         // once. Nothing has been sent yet, so the reload cannot duplicate a
         // submission; waits after the send boundary never opt in.
         const ready = await page.waitReady({ timeoutMs: 45_000, reloadIfStuck: true });
         if (ready === "signed-out") {
-          throw new MuseFailure(`账号 ${account.label} 的会话已失效，需要重新登录。`, {
+          throw new MuseFailure(`账号 ${safeAccountLabel(account.label)} 的会话已失效，需要重新登录。`, {
             code: "SIGNED_OUT",
             kind: FAILURE.SIGNED_OUT,
             stage: "select",
@@ -1981,10 +2198,49 @@ class MuseRuntime {
 
         const session = await page.checkSession();
         if (session.verdict === "signed-out") {
-          throw new MuseFailure(`账号 ${account.label} 的会话已失效，需要重新登录。`, {
+          throw new MuseFailure(`账号 ${safeAccountLabel(account.label)} 的会话已失效，需要重新登录。`, {
             code: "SIGNED_OUT",
             kind: FAILURE.SIGNED_OUT,
             stage: "select",
+          });
+        }
+        if (session.identity) {
+          this.#accounts.update(account.id, this.#identityPatch(account.id, session.identity, { confirmed: true }));
+        }
+        if (expectedIdentityKey) {
+          let liveIdentity = session.identity;
+          if (!liveIdentity && connection) {
+            liveIdentity = await readMetaAccountIdentity(connection, { timeoutMs: 12_000 }).catch(() => undefined);
+          }
+          if (!liveIdentity) {
+            this.#accounts.update(account.id, this.#unconfirmIdentityPatch(account.id));
+            throw new MuseFailure(
+              `无法确认账号槽位「${safeAccountLabel(account.label)}」（${account.id}）当前的真实登录身份，已在发送前停止。请在设置页重新核实账号后再试。`,
+              { code: "IDENTITY_UNCONFIRMED", kind: FAILURE.INVALID, stage: "select" },
+            );
+          }
+          this.#accounts.update(account.id, this.#identityPatch(account.id, liveIdentity, { confirmed: true }));
+          const liveKey = identityKey(liveIdentity);
+          if (!liveKey || liveKey !== expectedIdentityKey) {
+            throw new MuseFailure(
+              `账号槽位「${safeAccountLabel(account.label)}」（${account.id}）当前登录的 Muse 账号已发生变化，与本次指定的账号不一致，已在发送前停止。请在设置页核对账号后再试。`,
+              { code: "IDENTITY_MISMATCH", kind: FAILURE.INVALID, stage: "select" },
+            );
+          }
+        }
+
+        const preGate = await this.#resolveProfileGate(page, account.id, {
+          connection,
+          expectedIdentityKey,
+          expectedFingerprint,
+          phase: "pre-send",
+          deadline: Date.now() + 15_000,
+        });
+        if (preGate.blocked) {
+          throw new MuseFailure(PROFILE_GATE_PRE_SEND_MESSAGE, {
+            code: "PROFILE_NAME_REQUIRED",
+            kind: FAILURE.SHARED,
+            stage: "prepare",
           });
         }
 
@@ -2023,7 +2279,28 @@ class MuseRuntime {
          * Muse does not rewrite prompts. A box holding less than was written therefore means the loss happened during
          * reconciliation, and the only way to see it is to look after the write has settled.
          */
-        const composerSnapshot = await page.snapshot();
+        let composerSnapshot = await page.snapshot();
+        if (composerSnapshot?.profileGate === true) {
+          const lateGate = await this.#resolveProfileGate(page, account.id, {
+            connection,
+            expectedIdentityKey,
+            expectedFingerprint,
+            phase: "pre-send",
+            deadline: Date.now() + 15_000,
+          });
+          if (!lateGate.resolved) {
+            throw new MuseFailure(PROFILE_GATE_PRE_SEND_MESSAGE, {
+              code: "PROFILE_NAME_REQUIRED",
+              kind: FAILURE.SHARED,
+              stage: "prepare",
+            });
+          }
+          composerSnapshot = await page.snapshot();
+          if (typeof composerSnapshot?.composer?.text === "string" && !isPromptComplete(outgoing, composerSnapshot.composer.text)) {
+            await page.setPrompt(outgoing);
+            composerSnapshot = await page.snapshot();
+          }
+        }
         const composerText = composerSnapshot?.composer?.text;
         if (typeof composerText === "string") {
           if (!isPromptComplete(outgoing, composerText)) {
@@ -2072,6 +2349,7 @@ class MuseRuntime {
           state: TASK_STATE.POSSIBLY_SENT,
           accountId: account.id,
           accountLabel: account.label,
+          ...this.#taskIdentityFields(current),
           sendAttemptedAt: Date.now(),
           threadUrl: revision?.threadUrl,
           note: files.length > 0 ? `参考素材 ${upload.attached} 个已就绪` : "无参考素材",
@@ -2088,7 +2366,7 @@ class MuseRuntime {
         // proves there was no submit. A thrown or malformed transport reply must
         // never free the round or invite a second send.
         const unknownReceipt = cause => new MuseFailure(
-          `任务 ${task.id} · ${account.label} · 结果未知（未收到有效发送回执）。请先核实原对话，不要重发。`,
+          `任务 ${task.id} · ${safeAccountLabel(account.label)} · 结果未知（未收到有效发送回执）。请先核实原对话，不要重发。`,
           { code: "OUTCOME_UNKNOWN", kind: FAILURE.TIMEOUT, stage: "send", cause },
         );
         let send;
@@ -2138,7 +2416,7 @@ class MuseRuntime {
             note: `发送动作已发出但回执丢失（${send.reason ?? "unknown"}）`,
           });
           throw new MuseFailure(
-            `任务 ${task.id} · ${account.label} · 结果未知（发送动作已发出但回执丢失：${
+            `任务 ${task.id} · ${safeAccountLabel(account.label)} · 结果未知（发送动作已发出但回执丢失：${
               send.reason ?? "unknown"
             }）。请先看该账号的 Muse 会话，不要直接重发。`,
             { code: "OUTCOME_UNKNOWN", kind: FAILURE.TIMEOUT, stage: "send" },
@@ -2167,7 +2445,7 @@ class MuseRuntime {
             note: `发送后 ${Math.round(delivery.at / 1000)} 秒没有本轮送达证据（${residue}）${why}`,
           });
           throw new MuseFailure(
-            `任务 ${task.id} · ${account.label} · 结果未知（发送动作已触发，` +
+            `任务 ${task.id} · ${safeAccountLabel(account.label)} · 结果未知（发送动作已触发，` +
               `${Math.round(delivery.at / 1000)} 秒后仍没有送达证据；${residue}${why}）。` +
               `请先看该账号的 Muse 会话，不要直接重发。`,
             { code: "OUTCOME_UNKNOWN", kind: FAILURE.TIMEOUT, stage: "delivery" },
@@ -2241,8 +2519,18 @@ class MuseRuntime {
            * reported `unknown` at ~300 s with the result still upstream.
            */
           const deadline = Date.now() + (kind === "video" ? config.videoTimeoutSeconds : config.imageTimeoutSeconds) * 1000;
-          media = await page.waitMedia(baseline, { kind, deadline, revision, expectedCount: task.expectedCount, expectedPrompt: outgoing,
-            referenceSources: sources, savedRound, onRound: rememberRound });
+          media = await page.waitMedia(baseline, {
+            kind, deadline, revision, expectedCount: task.expectedCount, expectedPrompt: outgoing,
+            referenceSources: sources, savedRound, onRound: rememberRound,
+            onProfileGate: ({ deadline: gateDeadline }) =>
+              this.#resolveProfileGate(page, account.id, {
+                connection,
+                expectedIdentityKey,
+                expectedFingerprint,
+                phase: "post-send",
+                deadline: Math.min(gateDeadline ?? Infinity, Date.now() + 15_000),
+              }),
+          });
         } catch (error) {
           const failure = asFailure(error, { stage: "media" });
           // Explicit refusals are final answers, even though delivery was confirmed.
@@ -2251,12 +2539,23 @@ class MuseRuntime {
             this.#tasks.update(task.id, { state: TASK_STATE.ACCEPTED, note: failure.message });
             throw failure;
           }
+          if (failure.code === "PROFILE_NAME_REQUIRED") {
+            this.#tasks.update(task.id, {
+              state: TASK_STATE.UNKNOWN,
+              note: PROFILE_GATE_POST_SEND_MESSAGE,
+            });
+            throw new MuseFailure(PROFILE_GATE_POST_SEND_MESSAGE, {
+              code: "PROFILE_NAME_REQUIRED",
+              kind: FAILURE.TIMEOUT,
+              stage: "media",
+            });
+          }
           this.#tasks.update(task.id, {
             state: TASK_STATE.UNKNOWN,
             note: `${observed}，等待成品时中断：${failure.message}`,
           });
           throw new MuseFailure(
-            `任务 ${task.id} · ${account.label} · 结果未知（${observed}，尚未确认成品：${failure.message}）。` +
+            `任务 ${task.id} · ${safeAccountLabel(account.label)} · 结果未知（${observed}，尚未确认成品：${failure.message}）。` +
               `请先看该账号的 Muse 会话，不要直接重发。`,
             { code: "OUTCOME_UNKNOWN", kind: FAILURE.TIMEOUT, stage: "media" },
           );
@@ -2269,17 +2568,20 @@ class MuseRuntime {
           const threadUrl = museThreadUrl(media.threadUrl);
           if (threadUrl && media.messageId) rememberRound({ threadUrl, messageId: media.messageId, turn: media.turn });
           throw new MuseFailure(
-            `任务 ${task.id} 上游已生成，本地保存失败。请到账号 ${account.label}（${account.id}）的 Muse 会话取回成品，无需重新生成。` +
+            `任务 ${task.id} 上游已生成，本地保存失败。请到账号 ${safeAccountLabel(account.label)}（${account.id}）的 Muse 会话取回成品，无需重新生成。` +
               ` 原因：${cause instanceof Error ? cause.message : String(cause)}`,
             { code: "MEDIA_SAVE_FAILED", stage: "save", cause },
           );
         }
+        const profileGatePreviewWarning =
+          kind === "image" && media.profileGateBlocked === true ? PROFILE_GATE_RESCAN_MESSAGE : undefined;
         const delivered = this.#tasks.update(task.id, {
           state: TASK_STATE.DELIVERED,
           previewOnly: stored.previewOnly ?? media.previewOnly,
           media: stored.path,
           outputs: stored.outputs,
-          incomplete: media.incomplete || (task.expectedCount > stored.outputs?.filter(item => item.path && !item.previewOnly).length),
+          incomplete: media.incomplete || Boolean(profileGatePreviewWarning) ||
+            (task.expectedCount > stored.outputs?.filter(item => item.path && !item.previewOnly).length),
           replyIds: media.replyIds,
           threadUrl: museThreadUrl(media.threadUrl),
           turn: media.turn,
@@ -2293,6 +2595,7 @@ class MuseRuntime {
            */
           durationMs: Math.max(1, Date.now() - (this.#tasks.get(task.id)?.createdAt ?? Date.now())),
           note:
+            (profileGatePreviewWarning ? `${profileGatePreviewWarning} ` : "") +
             `送达证据：${delivery.evidence}` +
             (files.length === 0
               ? ""
@@ -2329,18 +2632,76 @@ class MuseRuntime {
           attachmentCount: roundCount,
           uploadCount,
           requestedAttachments: files.length,
+          ...(profileGatePreviewWarning ? { profileGateWarning: profileGatePreviewWarning } : {}),
           media,
         };
       },
     );
   }
 
+  /** Detect and handle Muse's ordinary full-name modal for one account. */
+  async #resolveProfileGate(page, accountId, { connection, expectedIdentityKey, expectedFingerprint, phase = "pre-send", deadline = Date.now() + 12_000 } = {}) {
+    const initialAccount = this.#accounts.get(accountId);
+    const initialConfirmedKey = isIdentityConfirmed(initialAccount) ? identityKey(initialAccount?.identity) : undefined;
+    const initialFp = isIdentityConfirmed(initialAccount) ? identityFingerprint(initialAccount?.identity) : undefined;
+
+    const checkIdentity = async () => {
+      const session = await page.checkSession();
+      if (session?.verdict !== "signed-in") return { ok: false };
+      let liveIdentity = session.identity;
+      if (!identityKey(liveIdentity) && connection && Date.now() < deadline) {
+        liveIdentity = await readMetaAccountIdentity(connection, { timeoutMs: Math.min(8_000, deadline - Date.now()) });
+      }
+      const current = this.#accounts.get(accountId);
+      const liveKey = identityKey(liveIdentity);
+      const fingerprint = identityFingerprint(liveIdentity);
+      const currentKey = isIdentityConfirmed(current) ? identityKey(current.identity) : undefined;
+      if (!current || !liveKey || !fingerprint || Date.now() >= deadline ||
+          (expectedIdentityKey && liveKey !== expectedIdentityKey) ||
+          (expectedFingerprint && fingerprint !== expectedFingerprint) ||
+          (initialConfirmedKey && liveKey !== initialConfirmedKey) ||
+          (currentKey && liveKey !== currentKey)) {
+        return { ok: false };
+      }
+      // A cached slot can constrain a live identity, never substitute for one.
+      return { ok: true, identityFingerprint: fingerprint };
+    };
+
+    const result = await handleProfileGate({
+      page,
+      accountId,
+      identityFingerprint: initialFp,
+      isEnabled: () => this.settings().autoSubmitRandomName !== false,
+      checkIdentity,
+      ledger: this.#profileGateLedger,
+      inFlight: this.#profileGateInFlight,
+      log: this.#log,
+      deadline,
+    });
+    if (result.blocked) {
+      const message =
+        phase === "pre-send"
+          ? PROFILE_GATE_PRE_SEND_MESSAGE
+          : phase === "rescan"
+            ? PROFILE_GATE_RESCAN_MESSAGE
+            : PROFILE_GATE_POST_SEND_MESSAGE;
+      return { ...result, message };
+    }
+    return result;
+  }
+
   /** Attribute a pair of real weekly panel samples only if exactly one generation ran between them. */
   #recordMeasuredCost(previous, quota) {
     if (!previous?.singleTaskId) return;
     const before = previous.quota;
+    const beforeResetAt = validResetAt(before?.resetAt);
+    const afterResetAt = validResetAt(quota?.resetAt);
+    const sameCycle =
+      beforeResetAt !== undefined && afterResetAt !== undefined
+        ? beforeResetAt === afterResetAt
+        : before.reset === quota.reset;
     if (!Number.isFinite(before.usedPct) || !Number.isFinite(quota.usedPct) ||
-        before.reset !== quota.reset || quota.usedPct < before.usedPct) return;
+        !sameCycle || quota.usedPct < before.usedPct) return;
     const task = this.#tasks.get(previous.singleTaskId);
     if (task?.state !== TASK_STATE.DELIVERED && task?.state !== TASK_STATE.GENERATED_UNSAVED) return;
     try {
@@ -2496,8 +2857,9 @@ class MuseRuntime {
    * cooldown is its own stop condition, never a sign-out.
    */
   #unavailableFailure(account, verdict) {
+    const label = safeAccountLabel(account.label);
     if (verdict.reason === "cooling" || verdict.reason === "cooling-expired") {
-      return new MuseFailure(`账号 ${account.label}：${verdict.label}。本次任务结束。`, {
+      return new MuseFailure(`账号 ${label}：${verdict.label}。本次任务结束。`, {
         code: "QUOTA_COOLDOWN",
         kind:
           verdict.cooldown?.reason === "上游限流" ? FAILURE.RATE_LIMITED : FAILURE.QUOTA_EXHAUSTED,
@@ -2505,13 +2867,13 @@ class MuseRuntime {
       });
     }
     if (verdict.reason === "disabled") {
-      return new MuseFailure(`账号 ${account.label} 已停用。`, {
+      return new MuseFailure(`账号 ${label} 已停用。`, {
         code: "ACCOUNT_DISABLED",
         kind: FAILURE.INVALID,
         stage: "select",
       });
     }
-    return new MuseFailure(`账号 ${account.label}：${verdict.label}。`, {
+    return new MuseFailure(`账号 ${label}：${verdict.label}。`, {
       code: "ACCOUNT_UNAVAILABLE",
       kind: FAILURE.SIGNED_OUT,
       stage: "select",
@@ -2554,7 +2916,7 @@ class MuseRuntime {
       needsLogin.length === 0
         ? "本次任务已停止。"
         : `以下账号需要重新登录：${needsLogin
-            .map((account) => account.label)
+            .map((account) => safeAccountLabel(account.label))
             .join("、")}。请在「设置 → 插件 → Muse 媒体」里登录。`;
     return new MuseFailure(`${failure.message} ${hint}`, {
       code: failure.code,
@@ -2619,7 +2981,7 @@ class MuseRuntime {
         return {
           ok: false,
           failure: new MuseFailure(
-            `账号 ${account.label} 处于限流冷却，且上游未给出可用的重试时刻，无法确认已恢复。本次任务结束。`,
+            `账号 ${safeAccountLabel(account.label)} 处于限流冷却，且上游未给出可用的重试时刻，无法确认已恢复。本次任务结束。`,
             { code: "RATE_LIMITED", kind: FAILURE.RATE_LIMITED, stage: "select" },
           ),
         };
@@ -2628,7 +2990,7 @@ class MuseRuntime {
         return {
           ok: false,
           failure: new MuseFailure(
-            `账号 ${account.label} 限流冷却未到期（${new Date(retryAt).toLocaleString()} 后可重试）。本次任务结束。`,
+            `账号 ${safeAccountLabel(account.label)} 限流冷却未到期（${new Date(retryAt).toLocaleString()} 后可重试）。本次任务结束。`,
             { code: "RATE_LIMITED", kind: FAILURE.RATE_LIMITED, stage: "select" },
           ),
           reset: {
@@ -2664,7 +3026,7 @@ class MuseRuntime {
       account.cooldown?.reason === "上游限流" ? FAILURE.RATE_LIMITED : FAILURE.QUOTA_EXHAUSTED;
     const stillLimited = (note) => ({
       ok: false,
-      failure: new MuseFailure(`账号 ${account.label} ${note}，本次任务结束。`, {
+      failure: new MuseFailure(`账号 ${safeAccountLabel(account.label)} ${note}，本次任务结束。`, {
         code: limitKind === FAILURE.RATE_LIMITED ? "RATE_LIMITED" : "QUOTA_EXHAUSTED",
         kind: limitKind,
         stage: "select",
@@ -2682,7 +3044,8 @@ class MuseRuntime {
       return stillLimited("的额度面板没有给出已用百分比，无法确认已恢复");
     }
     if (usedPct >= 100) {
-      const resetAt = parsed.reset === undefined ? undefined : parseResetInstant(parsed.reset);
+      const resetAt =
+        validResetAt(parsed.resetAt) ?? (parsed.reset === undefined ? undefined : parseResetInstant(parsed.reset));
       this.#accounts.update(
         account.id,
         cooldownPatch({ reason: "本周额度耗尽", resetAt, raw: parsed.reset ?? "（面板仍为 100%）" }),
@@ -2703,12 +3066,34 @@ class MuseRuntime {
     // Recovered: the evidence is the panel, not the clock and not the sign-in.
     this.#accounts.update(account.id, { cooldown: null });
     const at = Date.now();
-    this.#quotaCache.set(account.id, {
-      quota: { ok: true, usedPct, plan: parsed.plan, reset: parsed.reset, at },
+    const resetAt = validResetAt(parsed.resetAt);
+    const quota = pickPublicQuota({
+      ok: true,
+      usedPct,
+      scope: parsed.scope ?? "weekly",
+      plan: parsed.plan,
+      reset: parsed.reset,
+      resetAt,
+      extraUsedPct: parsed.extraUsedPct,
+      extraLeft: parsed.extraLeft,
+      extraExpires: parsed.extraExpires,
       at,
     });
+    this.#quotaCache.set(account.id, { quota, at });
     this.#accounts.update(account.id, {
-      quota: { usedPct, plan: parsed.plan, reset: parsed.reset, at, stale: false, error: undefined },
+      quota: {
+        usedPct,
+        scope: quota.scope,
+        plan: parsed.plan,
+        reset: parsed.reset,
+        resetAt,
+        extraUsedPct: parsed.extraUsedPct,
+        extraLeft: parsed.extraLeft,
+        extraExpires: parsed.extraExpires,
+        at,
+        stale: false,
+        error: undefined,
+      },
     });
     return { ok: true, usedPct };
   }
@@ -2731,9 +3116,11 @@ class MuseRuntime {
       parsed = undefined;
     }
 
-    // A bare date is not an instant: G5 keeps the verbatim text and reports
-    // "恢复时间未知" rather than scheduling a check upstream never named.
-    const resetAt = parsed?.reset === undefined ? undefined : parseResetInstant(parsed.reset);
+    // Prefer an exact structured reset timestamp (`resetAt` ms); fall back to
+    // ISO instant parsing when absent. A bare date is not an instant: G5 keeps
+    // the verbatim text and reports "恢复时间未知".
+    const resetAt =
+      validResetAt(parsed?.resetAt) ?? (parsed?.reset === undefined ? undefined : parseResetInstant(parsed.reset));
     const raw = parsed?.reset ?? failure.message;
     this.#accounts.update(
       account.id,
@@ -2745,10 +3132,19 @@ class MuseRuntime {
     );
     if (parsed?.usedPct !== undefined) {
       const at = Date.now();
-      this.#quotaCache.set(account.id, {
-        quota: { ok: true, usedPct: parsed.usedPct, plan: parsed.plan, reset: parsed.reset, at },
+      const quota = pickPublicQuota({
+        ok: true,
+        usedPct: parsed.usedPct,
+        scope: parsed.scope ?? "weekly",
+        plan: parsed.plan,
+        reset: parsed.reset,
+        resetAt: validResetAt(parsed.resetAt),
+        extraUsedPct: parsed.extraUsedPct,
+        extraLeft: parsed.extraLeft,
+        extraExpires: parsed.extraExpires,
         at,
       });
+      this.#quotaCache.set(account.id, { quota, at });
     }
     return {
       note:
@@ -2761,15 +3157,16 @@ class MuseRuntime {
   }
 
   #quotaFailure(failure, account, reset) {
+    const label = safeAccountLabel(account.label);
     if (failure.kind === FAILURE.RATE_LIMITED) {
-      return new MuseFailure(`${failure.message} 账号 ${account.label} 已标记限流${reset.note}。`, {
+      return new MuseFailure(`${failure.message} 账号 ${label} 已标记限流${reset.note}。`, {
         code: failure.code,
         kind: failure.kind,
         stage: failure.stage,
       });
     }
     return new MuseFailure(
-      `账号 ${account.label} 本周额度已用完${reset.note}。本次生成结束，页面已释放。`,
+      `账号 ${label} 本周额度已用完${reset.note}。本次生成结束，页面已释放。`,
       { code: failure.code, kind: failure.kind, stage: failure.stage },
     );
   }
@@ -2806,7 +3203,7 @@ class MuseRuntime {
      * it needs one.
      */
     return this.runExclusive(
-      `对话测试 ${account.label}`,
+      `对话测试 ${safeAccountLabel(account.label)}`,
       async () => {
         const startedAt = monotonicNow();
         const deadline = startedAt + config.probeTimeoutSeconds * 1000;
@@ -2906,7 +3303,12 @@ class MuseRuntime {
     return {
       selected: this.#threads.selected(sessionId)?.key ?? null,
       threads: [...this.#threads.threads.values()].sort((a, b) => b.updatedAt - a.updatedAt),
-      accounts: this.#accounts.list().map(({ id, label }) => ({ id, label })),
+      accounts: this.#accounts.list().map((account) => ({
+        id: account.id,
+        label: account.label,
+        identity: account.identity,
+        identityConfirmed: isIdentityConfirmed(account),
+      })),
     };
   }
 
@@ -2916,6 +3318,16 @@ class MuseRuntime {
   snapshot() {
     const config = this.settings();
     const accounts = this.#accounts.list();
+    const accountsById = new Map(accounts.map((account) => [account.id, account]));
+    const liveIdentityByFingerprint = new Map();
+    for (const account of accounts) {
+      if (!isIdentityConfirmed(account)) continue;
+      const fp = identityFingerprint(account.identity);
+      if (fp && !liveIdentityByFingerprint.has(fp)) {
+        liveIdentityByFingerprint.set(fp, account.identity);
+      }
+    }
+    const duplicates = findDuplicateIdentities(accounts);
     const selectedId = this.#accounts.selectedId;
     const located = locateChrome(config.chromePath);
     return {
@@ -2926,12 +3338,15 @@ class MuseRuntime {
         const cached = this.#quotaCache.get(account.id);
         return {
           ...account,
+          identityConfirmed: isIdentityConfirmed(account),
+          duplicateOf: duplicates.get(account.id),
           usable: verdict.usable,
           usableReason: verdict.label,
           needsRecheck: verdict.needsRecheck,
           running: this.#browser.isRunning(account.id),
           selected: account.id === selectedId,
-          quotaLive: cached?.quota,
+          quota: pickPublicQuota(account.quota),
+          quotaLive: pickPublicQuota(cached?.quota),
         };
       }),
       selectedId,
@@ -2961,7 +3376,10 @@ class MuseRuntime {
               : {
                   id: active.id,
                   label: active.label,
-                  quota: active.quota ?? this.#quotaCache.get(active.id)?.quota,
+                  status: active.status,
+                  identityConfirmed: isIdentityConfirmed(active),
+                  identity: active.identity,
+                  quota: pickPublicQuota(active.quota ?? this.#quotaCache.get(active.id)?.quota),
                 },
           accountCount: accounts.length,
           showLabel: accounts.length > 1,
@@ -3000,11 +3418,28 @@ class MuseRuntime {
           });
           const partial = Boolean(task.incomplete || (outputs?.length > 1 && outputs.some(row => !row.media || row.previewOnly)));
           const followUp = needsFollowUp(task) || missingFile;
+          const owner = task.accountId ? accountsById.get(task.accountId) : undefined;
+          const ownerFingerprint = owner && isIdentityConfirmed(owner) ? identityFingerprint(owner.identity) : undefined;
+          const taskIdentity = (() => {
+            if (!task.accountIdentityKey) return undefined;
+            if (owner && ownerFingerprint === task.accountIdentityKey) {
+              return owner.identity;
+            }
+            const matchedLive = liveIdentityByFingerprint.get(task.accountIdentityKey);
+            if (matchedLive) return matchedLive;
+            if (task.accountIdentityMasked) {
+              return { masked: task.accountIdentityMasked };
+            }
+            return undefined;
+          })();
           return {
             id: task.id,
             kind: task.kind,
             state: task.state,
-            account: task.accountLabel,
+            accountId: task.accountId,
+            account: owner?.label || task.accountLabel,
+            accountIdentityKey: task.accountIdentityKey,
+            accountIdentity: taskIdentity,
             previewOnly: task.previewOnly,
             resolvedBy: task.resolvedBy,
             missingFile,
@@ -3046,6 +3481,7 @@ class MuseRuntime {
         showQuotaInComposer: config.showQuotaInComposer !== false,
         autoSetMemoryRule: config.autoSetMemoryRule === true,
         autoSetVideoRule: config.autoSetVideoRule === true,
+        autoSubmitRandomName: config.autoSubmitRandomName !== false,
       },
       /** What the settings page cannot derive from the snapshot's other fields. */
       diagnostics: {
@@ -3180,6 +3616,80 @@ class MuseRuntime {
     return { account, snapshot: this.snapshot() };
   }
 
+  renameAccount(accountId, label) {
+    if (this.#accounts.get(accountId) === undefined) {
+      throw new MuseFailure("账号不存在。", { code: "UNKNOWN_ACCOUNT", kind: FAILURE.INVALID });
+    }
+    const trimmed = typeof label === "string" ? label.trim() : "";
+    if (trimmed === "") {
+      throw new MuseFailure("账号标签不能为空。", { code: "INVALID_LABEL", kind: FAILURE.INVALID });
+    }
+    const account = this.#accounts.rename(accountId, trimmed);
+    return { ok: true, account, snapshot: this.snapshot() };
+  }
+
+  /**
+   * Read the real Meta Account identifier for one signed-in profile.
+   *
+   * Reuses a running browser without touching its `muse.ai` tab; when no
+   * browser is up, starts a short-lived headless instance solely to read
+   * Meta Accounts Center and closes it afterwards so no extra RAM stays held.
+   */
+  async readAccountIdentity(accountId, { allowLaunch = true, timeoutMs = 18_000 } = {}) {
+    if (this.busy !== undefined) {
+      throw new MuseFailure("页面正被一个任务占用，请等它结束。", {
+        code: "BUSY",
+        kind: FAILURE.INVALID,
+      });
+    }
+    const account = this.#accounts.get(accountId);
+    if (account === undefined) {
+      throw new MuseFailure("账号不存在。", { code: "UNKNOWN_ACCOUNT", kind: FAILURE.INVALID });
+    }
+    const wasRunning = this.#browser.isRunning(accountId);
+    if (!wasRunning && !allowLaunch) {
+      return {
+        ok: false,
+        error: "浏览器没有打开，无法读取真实账号。",
+        snapshot: this.snapshot(),
+      };
+    }
+    return this.runExclusive(
+      `读取真实账号 ${safeAccountLabel(account.label)}`,
+      async () => {
+        let identity;
+        try {
+          identity = await this.#browser.withPage(
+            accountId,
+            {
+              visible: false,
+              reuseOnly: !allowLaunch,
+              background: true,
+              url: wasRunning ? undefined : "about:blank",
+              timeoutMs: Math.max(timeoutMs, 25_000),
+            },
+            async (_rawPage, connection) => readMetaAccountIdentity(connection, { timeoutMs }),
+          );
+        } finally {
+          if (!wasRunning) {
+            await this.#browser.close(accountId, { reason: "真实账号读取完成" }).catch(() => {});
+          }
+        }
+        if (!identity) {
+          this.#accounts.update(accountId, this.#unconfirmIdentityPatch(accountId));
+          return {
+            ok: false,
+            error: "未能从 Meta 账户中心读取到真实账号，请确认该账号已登录。",
+            snapshot: this.snapshot(),
+          };
+        }
+        this.#accounts.update(accountId, this.#identityPatch(accountId, identity, { confirmed: true }));
+        return { ok: true, identity, snapshot: this.snapshot() };
+      },
+      { accountId },
+    );
+  }
+
   async removeAccount(accountId) {
     if (this.busy !== undefined) {
       throw new MuseFailure("页面正被一个任务占用，请等它结束。", {
@@ -3204,7 +3714,7 @@ class MuseRuntime {
     const removedFiles = this.#paths.removeProfile(accountId);
     if (!removedFiles) {
       throw new MuseFailure(
-        `账号 ${account.label} 的浏览器数据目录删不掉（可能仍被占用）。请关闭它的浏览器后重试，账号未删除。`,
+        `账号 ${safeAccountLabel(account.label)} 的浏览器数据目录删不掉（可能仍被占用）。请关闭它的浏览器后重试，账号未删除。`,
         { code: "PROFILE_REMOVE_FAILED", kind: FAILURE.SHARED, stage: "remove" },
       );
     }
@@ -3237,7 +3747,10 @@ class MuseRuntime {
       throw new MuseFailure("账号不存在。", { code: "UNKNOWN_ACCOUNT", kind: FAILURE.INVALID });
     }
     await this.#browser.openVisible(accountId, "https://muse.ai/");
-    this.#accounts.update(accountId, { lastLoginAt: Date.now() });
+    this.#accounts.update(accountId, {
+      lastLoginAt: Date.now(),
+      ...this.#unconfirmIdentityPatch(accountId),
+    });
 
     const deadline = Date.now() + Math.max(3, Math.min(waitSeconds, 30)) * 1000;
     while (Date.now() < deadline) {
@@ -3258,7 +3771,14 @@ class MuseRuntime {
         verdict = await this.#browser.withPage(
           accountId,
           { visible: true, url: "https://muse.ai/", timeoutMs: 20_000 },
-          async (rawPage) => new MusePage(rawPage, this.#log).checkSession(),
+          async (rawPage, connection) => {
+            const session = await new MusePage(rawPage, this.#log).checkSession();
+            if (session.verdict === "signed-in" && !session.identity) {
+              const metaIdentity = await readMetaAccountIdentity(connection, { timeoutMs: 12_000 }).catch(() => undefined);
+              if (metaIdentity) session.identity = metaIdentity;
+            }
+            return session;
+          },
         );
       } catch {
         continue;
@@ -3279,8 +3799,15 @@ class MuseRuntime {
           status: ACCOUNT_STATUS.READY,
           statusReason: undefined,
           verifiedAt: Date.now(),
+          ...(verdict.identity
+            ? this.#identityPatch(accountId, verdict.identity, { confirmed: true })
+            : this.#unconfirmIdentityPatch(accountId)),
         });
-        const cleared = await this.#clearCooldownOnPanelEvidence(accountId);
+        const afterLogin = this.#accounts.get(accountId);
+        const cleared =
+          afterLogin?.identity === undefined || isIdentityConfirmed(afterLogin)
+            ? await this.#clearCooldownOnPanelEvidence(accountId)
+            : false;
         const verifiedAccount = this.#accounts.get(accountId);
         if (verifiedAccount?.autoRuleEligible || verifiedAccount?.autoVideoRuleEligible) {
           await this.runExclusive("新账号长期规则", () => this.#firstLoginRule(accountId), { accountId });
@@ -3323,6 +3850,11 @@ class MuseRuntime {
       url: THREAD_URL,
       timeoutMs: 90_000,
     });
+
+    // Giving the user an interactive browser window lets them switch accounts
+    // inside this profile; revoke confirmation so email-based selection must
+    // re-confirm before use.
+    this.#accounts.update(accountId, this.#unconfirmIdentityPatch(accountId));
 
     this.#log(`打开了 ${account.label} 的浏览器窗口`);
     return { ok: true, already: running, snapshot: this.snapshot() };
@@ -3525,7 +4057,7 @@ export function apply(ctx, config) {
   const getConfig = () => (typeof config?.get === "function" ? config.get() : config);
   const log = (message) => {
     try {
-      ctx.logger?.info?.(`dsh-muse-media: ${message}`);
+      ctx.logger?.info?.(`dsh-muse-media: ${redactSensitiveText(message)}`);
     } catch {
       /* logging must never take the plugin down */
     }
@@ -3593,290 +4125,7 @@ export function apply(ctx, config) {
   else ctx.inject(["configEditor"], (hostCtx) => bindConfigEditor(hostCtx));
 
   /* ---- routes ---- */
-  const registerRoutes = (webCtx) => {
-    const server = webCtx.get("webServer");
-    const connection = webCtx.get("connection");
-    if (server === undefined || typeof server.register !== "function") return;
-    // 0.2 checks each request here. 0.3 authenticates required routes before
-    // dispatch and passes the admitted Peer as the handler's third argument.
-    const legacyAuth = typeof connection?.requestRejection === "function";
-    if (!legacyAuth && typeof connection?.admit !== "function") return;
-
-    webCtx.effect(() => {
-      const disposers = [];
-      // DSH authenticates the requesting client before our narrower locality checks.
-      const register = ({ kind, path, handler }, localCheck = sameMachineRequest) =>
-        server.register({
-          kind, path,
-          ...(!legacyAuth && { auth: "required" }),
-          handler(req, res, peer) {
-            const rejection = legacyAuth
-              ? connection.requestRejection(req)
-              : peer?.signal?.aborted === false ? undefined : 401;
-            if (rejection !== undefined) {
-              res.statusCode = rejection;
-              res.setHeader("cache-control", "no-store");
-              res.end();
-              return;
-            }
-            const allowed = localCheck(req);
-            if (!allowed.ok) return json(res, 403, { error: allowed.reason });
-            return handler(req, res);
-          },
-        });
-
-      // A8 verbatim: loopback answers, everything else 403. The pill does not
-      // call this route (it reads /accounts), so a LAN-only bind loses nothing
-      // but this endpoint.
-      disposers.push(
-        register({
-          kind: "exact",
-          path: QUOTA_PATH,
-          handler: async (req, res) => {
-            if (req.method !== "GET") return json(res, 405, { error: "method not allowed" });
-            try {
-              const url = new URL(req.url ?? "/", "http://127.0.0.1");
-              const force = url.searchParams.get("force") === "1";
-              const accountId = nonEmpty(url.searchParams.get("account") ?? undefined);
-              json(res, 200, await runtime.quotaView({ accountId, force }));
-            } catch (error) {
-              json(res, 200, {
-                ok: false,
-                status: "error",
-                show: runtime.settings().showQuotaInComposer !== false,
-                text: "待刷新",
-                reason: error instanceof Error ? error.message : String(error),
-              });
-            }
-          },
-        }, loopbackRequest),
-      );
-
-      disposers.push(register({
-        kind: "exact", path: TASK_FILE_PATH,
-        handler: async (req, res) => {
-          if (req.method !== "POST") return json(res, 405, { error: "method not allowed" });
-          if (req.headers["content-type"] !== "application/octet-stream") return json(res, 415, { error: "expected file bytes" });
-          try {
-            const id = new URL(req.url, "http://localhost").searchParams.get("taskId");
-            return json(res, 200, await runtime.followUp(id, "attach-task-file", req));
-          } catch (error) {
-            return json(res, 200, { ok: false, error: error.message });
-          }
-        },
-      }));
-
-      // Media playback: token-named files only, and only for this machine.
-      disposers.push(
-        register({
-          kind: "prefix",
-          path: MEDIA_ROUTE,
-          handler: async (req, res) => {
-            if (req.method !== "GET" && req.method !== "HEAD") {
-              return json(res, 405, { error: "method not allowed" });
-            }
-            // Strip the route, then tolerate one leading slash: the matcher
-            // accepts both `/media/<file>` and the bare `/media`, and a client
-            // may also send the encoded form. `basename` then rejects anything
-            // that still looks like a path.
-            const pathname = String(req.url ?? "").split("?")[0];
-            let raw = pathname.startsWith(MEDIA_PREFIX)
-              ? pathname.slice(MEDIA_PREFIX.length)
-              : pathname.slice(MEDIA_ROUTE.length).replace(/^\/+/, "");
-            try {
-              raw = decodeURIComponent(raw);
-            } catch {
-              return json(res, 400, { error: "bad name" });
-            }
-            const name = basename(raw);
-            if (name === "" || name !== raw || name.includes("..")) {
-              return json(res, 400, { error: "bad name" });
-            }
-            const file = join(runtime.mediaDir(), name);
-            if (!existsSync(file)) return json(res, 404, { error: "not found" });
-            let size;
-            try {
-              size = statSync(file).size;
-            } catch {
-              return json(res, 404, { error: "not found" });
-            }
-            res.statusCode = 200;
-            res.setHeader("content-type", MIME_BY_EXT[extname(name).toLowerCase()] ?? "application/octet-stream");
-            res.setHeader("content-length", String(size));
-            res.setHeader("accept-ranges", "none");
-            res.setHeader("cache-control", "private, no-cache");
-            if (req.method === "HEAD") {
-              res.end();
-              return;
-            }
-            await new Promise((resolve) => {
-              const stream = createReadStream(file);
-              stream.on("error", () => {
-                res.destroy();
-                resolve();
-              });
-              stream.on("end", resolve);
-              res.on("close", resolve);
-              stream.pipe(res);
-            });
-          },
-        }),
-      );
-
-      disposers.push(
-        register({
-          kind: "exact",
-          path: ACCOUNTS_PATH,
-          handler: async (req, res) => {
-            if (req.method !== "GET") return json(res, 405, { error: "method not allowed" });
-            try {
-              json(res, 200, runtime.snapshot());
-            } catch (error) {
-              json(res, 500, { error: error instanceof Error ? error.message : String(error) });
-            }
-          },
-        }),
-      );
-
-      disposers.push(
-        register({
-          kind: "exact",
-          path: ACCOUNTS_ACTION_PATH,
-          handler: async (req, res) => {
-            if (req.method !== "POST") return json(res, 405, { error: "method not allowed" });
-            let body;
-            try {
-              body = await readBody(req);
-            } catch (error) {
-              return json(res, 400, { error: error instanceof Error ? error.message : String(error) });
-            }
-            const action = nonEmpty(asRecord(body).action);
-            const accountId = nonEmpty(asRecord(body).accountId);
-            try {
-              switch (action) {
-                case "review-task":
-                case "rescan-images":
-                case "recover-task":
-                case "close-task":
-                  return json(res, 200, await runtime.followUp(nonEmpty(asRecord(body).taskId), action));
-                case "list-threads":
-                case "select-thread":
-                case "import-thread":
-                  return json(res, 200, runtime.threadPicker(body));
-                case "open-browser": {
-                  return json(res, 200, await runtime.openBrowser(accountId));
-                }
-                case "reveal-task-file":
-                  return json(res, 200, await runtime.revealTaskFile(nonEmpty(asRecord(body).taskId), asRecord(body).index));
-                case "reveal-media":
-                  // `revealMediaDir` now awaits the launcher, so the result is a promise; without `await` the route would serialise `{}`.
-                  return json(res, 200, await runtime.revealMediaDir());
-                case "add":
-                  return json(res, 200, runtime.addAccount(asRecord(body).label));
-                case "remove":
-                  return json(res, 200, await runtime.removeAccount(accountId));
-                case "select":
-                  return json(res, 200, runtime.selectAccount(accountId));
-                case "login":
-                  return json(res, 200, await runtime.loginAccount(accountId));
-                case "verify": {
-                  if (runtime.busy !== undefined) {
-                    throw new MuseFailure("页面正被一个任务占用，请等它结束。", {
-                      code: "BUSY",
-                      kind: FAILURE.INVALID,
-                    });
-                  }
-                  // `verify` is the card's watcher: it must never be the reason a
-                  // browser starts, or closing the sign-in window would spawn a
-                  // hidden replacement.
-                  const verified = await runtime.runExclusive(
-                    `验证登录 ${accountId}`,
-                    () =>
-                      runtime.verifyAccount(accountId, {
-                        visible: !runtime.settings().headlessAfterLogin,
-                        allowLaunch: false,
-                      }),
-                    { accountId },
-                  );
-                  return json(res, 200, { ...verified, snapshot: runtime.snapshot() });
-                }
-                case "set-video-rule":
-                case "remove-video-rule":
-                case "recheck-video-rule":
-                  return json(res, 200, await runtime.changeMemoryRule(accountId, action.split("-")[0], VIDEO_RULE));
-                case "recheck-memory-rule":
-                  return json(res, 200, await runtime.changeMemoryRule(accountId, "recheck"));
-                case "set-memory-rule":
-                case "remove-memory-rule":
-                  return json(res, 200, await runtime.changeMemoryRule(accountId, action === "set-memory-rule" ? "set" : "remove"));
-                case "probe": {
-                  if (runtime.busy !== undefined) {
-                    throw new MuseFailure("页面正被一个任务占用，请等它结束。", {
-                      code: "BUSY",
-                      kind: FAILURE.INVALID,
-                    });
-                  }
-                  const outcome = await runtime.runProbeFor(accountId);
-                  return json(res, 200, { ...outcome, snapshot: runtime.snapshot() });
-                }
-                case "refresh-quota": {
-                  // A manual read from the card is still a background read: it
-                  // refreshes the number, it does not summon a window.
-                  const quota = await runtime.readQuota(accountId, { force: true, allowLaunch: false });
-                  return json(res, 200, { ...quota, snapshot: runtime.snapshot() });
-                }
-                case "quit-browser":
-                  return json(res, 200, await runtime.quitBrowser(accountId));
-                /**
-                 * Media deletion is only ever this: an explicit action the user
-                 * asks for. Nothing in the plugin removes a delivered file on its
-                 * own, because each one is linked from the conversation that
-                 * announced it and cost real quota to produce.
-                 */
-                case "clear-media":
-                  return json(res, 200, await runtime.clearMedia());
-                /** Write settings changes through the Host's config editor. */
-                case "save-settings":
-                  return json(res, 200, await runtime.updateSettings(asRecord(body).settings));
-                case "snapshot":
-                  return json(res, 200, runtime.snapshot());
-                default:
-                  return json(res, 400, { error: `unknown action ${String(action)}` });
-              }
-            } catch (error) {
-              const failure = error instanceof MuseFailure ? error : undefined;
-              return json(res, 200, {
-                ok: false,
-                code: failure?.code ?? "ERROR",
-                kind: failure?.kind,
-                error: error instanceof Error ? error.message : String(error),
-                busy: runtime.busy,
-                snapshot: (() => {
-                  try {
-                    return runtime.snapshot();
-                  } catch {
-                    return undefined;
-                  }
-                })(),
-              });
-            }
-          },
-        }),
-      );
-
-      return () => {
-        for (const dispose of disposers) {
-          try {
-            dispose?.();
-          } catch {
-            /* ignore */
-          }
-        }
-      };
-    });
-  };
-
-  ctx.inject(["webServer", "connection"], registerRoutes);
+  ctx.inject(["webServer", "connection"], (webCtx) => registerHttpRoutes(webCtx, runtime));
 
   /* ---- lifecycle ---- */
   ctx.effect(() => {

@@ -121,7 +121,8 @@ test("the icon is a self-contained SVG within the size limit", () => {
  * ========================================================== */
 
 test("every theme token used exists in the Host's own stylesheets", () => {
-  const hostRoot = "E:/deepseek/resources/app/dsh/node_modules/@deepseek-ai";
+  const appDir = (process.env.DSH_APP_DIR || "E:/deepseek").replace(/[\\/]+$/, "");
+  const hostRoot = `${appDir}/resources/app/dsh/node_modules/@deepseek-ai`;
   if (!existsSync(hostRoot)) {
     // On a machine without the Host checkout the check cannot run; skip rather than fail falsely.
     return;
