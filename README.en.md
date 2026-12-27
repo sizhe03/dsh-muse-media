@@ -35,7 +35,7 @@
 > **[Muse is now available in Hong Kong](https://apps.apple.com/hk/app/muse-from-meta/id6760173601).** In mainland China, sign in to [Muse](https://muse.ai/) before installing and try image and video generation separately — access can differ.
 
 > [!TIP]
-> **Before using 1.6.0, review [automatic name submission](#install-and-sign-in). It is enabled by default.**
+> **Version 1.6.1 supports DSH 0.4.x. Before connecting, review [automatic name submission](#install-and-sign-in). It is enabled by default.**
 >
 > You can now verify the signed-in account, edit its label and spot duplicate logins. Exact reset times appear in your local time zone. If a video was generated but never saved, open **Muse accounts → History → Needs attention**, expand the task and select **Recover output**. This checks the original conversation without generating another video.
 
@@ -107,14 +107,14 @@ I use the plugin to keep the cost of exploring ideas down on commercial projects
 ## Install and sign in
 
 > [!IMPORTANT]
-> **Some Muse accounts now see “Add your full name.”** Version 1.6.0 enables **Auto-fill and submit random name** by default, including on upgrades with no prior preference. Once the plugin verifies the signed-in account and finds a single standard prompt with both fields empty, it submits a locally generated random name once without asking for confirmation. This may change your account profile. Turning the setting off does not undo a submission.
+> **Some Muse accounts now see “Add your full name.”** Since 1.6.0, the plugin has enabled **Auto-fill and submit random name** by default, including on upgrades with no prior preference. Once the plugin verifies the signed-in account and finds a single standard prompt with both fields empty, it submits a locally generated random name once without asking for confirmation. This may change your account profile. Turning the setting off does not undo a submission.
 >
 > To enter your own name, turn this off under **Muse accounts → Settings → Generation & display** and save before using the account. If a field is already filled, the account cannot be confirmed, or Muse asks for a real name, ID, verification or consent, complete the prompt yourself in Muse.
 
 **Requirements**
 - **Chrome, Chromium, or Edge** installed locally (the plugin drives your local browser over CDP; no browser is bundled)
 - Your own **Muse account** (a free account works)
-- DSH 0.2.x from 0.2.2-rc.5 or 0.3.x from 0.3.0-rc.1. Later 0.3.x releases pass the version check, though host API changes can still affect functionality. See [package.json](package.json) for exact ranges and Node requirements.
+- DSH 0.2.x from 0.2.2-rc.5 or 0.3.x from 0.3.0-rc.1. The version check also accepts 0.4.x prereleases and stable builds. Plugin loading, the account settings endpoint and the no-account quota response were verified on Windows with DSH 0.4.0-rc.1. Future host API changes may still affect functionality. See [package.json](package.json) for exact ranges and Node requirements.
 
 **Setup**
 

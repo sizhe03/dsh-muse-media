@@ -1,12 +1,12 @@
 {
   "name": "dsh-muse-media",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "Generate up to four images per request or make short videos in DeepSeek Harness with your own Muse accounts. Revise in the original chat, retrieve missing images and track weekly usage.",
   "type": "module",
   "license": "MIT",
   "engines": {
     "node": "^22.19.0 || >=24.0.0",
-    "dsh": ">=0.2.2-rc.5 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0"
+    "dsh": ">=0.2.2-rc.5 <0.3.0-0 || >=0.3.0-rc.1 <0.5.0-0"
   },
   "keywords": [
     "dsh-plugin",
